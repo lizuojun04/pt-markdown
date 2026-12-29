@@ -129,8 +129,9 @@ impl Diagram {
         }
     }
 
+    /// Includes visible failure labels so previews can still address them.
     pub fn lines_in_row(&self) -> Option<std::ops::Range<usize>> {
-        (self.height > 0 && !matches!(self.art, Some(Art::Source | Art::Failed(_))))
+        (self.height > 0 && !matches!(self.art, Some(Art::Source)))
             .then_some(self.top..self.top + self.height)
     }
 
@@ -147,6 +148,9 @@ impl Diagram {
     }
 
     fn lines(&mut self, width: usize, renderer: &Renderer, interactive: bool) -> Lines {
+        if let Some(Art::Failed(message)) = &self.art {
+            return markdown::wrap(Line::from((*message).fg(theme::CORAL)), width);
+        }
         if self.kind == Kind::Table {
             return markdown::tsv(&self.src, width);
         }
@@ -242,9 +246,6 @@ impl Diagram {
                     (lines.as_ref().clone(), cols)
                 }
                 None if picture => return vec![Line::from("…".fg(theme::SUBTEXT0))],
-                Some(Art::Failed(message)) => {
-                    return vec![Line::from((*message).fg(theme::CORAL))];
-                }
                 _ if picture => return vec![Line::from("[Image]".fg(theme::PICTURE))],
                 _ => return markdown::code_block(self.source(), "mermaid", width, renderer),
             }

@@ -50,7 +50,10 @@ fn staged_picture_sizes_and_table_layout_survive_reflow() {
         assert_eq!((row(&doc, "Caption"), doc.height()), (y, height));
         assert_eq!(doc.locate(anchor), row(&doc, "Target"));
         assert!(all(&doc).is_empty());
-        assert!(!doc.apply([ids[0].failed(), ids[1].dimensions(30, 30).unwrap()]));
+        assert!(!doc.apply([
+            ids[0].failed("[Image not found]"),
+            ids[1].dimensions(30, 30).unwrap()
+        ]));
         assert!(doc.media().iter().all(|m| m.status() == Status::Ready));
         let mut terminal = Terminal::new(TestBackend::new(98, height as u16 + 2)).unwrap();
         let mut placements = vec![];
@@ -95,7 +98,7 @@ fn scoped_generation_and_visible_requests() {
     let mut b = renderer.render("![](local.png)", 92, "/second");
     assert!(a.pending(1..2).count() == 1);
     let req = all(&a)[0].clone();
-    assert!(!b.apply([req.failed()]));
+    assert!(!b.apply([req.failed("[Image not found]")]));
     let old = req.render(&pixels(20, 40, ImageFormat::Png));
     assert!(a.invalidate(req.id()));
     assert!(!a.apply([old]));
@@ -208,7 +211,7 @@ fn duplicate_local_and_web_pictures_collapse_and_recover() {
     assert!(d.media()[0].lines_in_row().is_some());
     assert!(d.media()[1].lines_in_row().is_none());
     d.invalidate(jobs[0].id());
-    assert!(d.apply([all(&d)[0].failed()]));
+    assert!(d.apply([all(&d)[0].failed("[Image not found]")]));
     assert!(d.media()[1].lines_in_row().is_some());
 }
 
@@ -332,4 +335,61 @@ fn monochrome_keeps_image_detail_without_color_or_kitty_anchors() {
         assert!(cells.iter().any(|c| c.symbol() == "="));
         assert!(cells.iter().any(|c| c.symbol() == ":"));
     }
+}
+
+#[test]
+fn failures_survive_reflow_and_are_shared_by_prose_cells_and_previews() {
+    let source = "![](missing.png)\n\n![](bad.gif)\n\n| Left | Right |\n|-|-|\n|![](missing.png)|![](bad.gif)|";
+    for mode in [Mode::Kitty, Mode::Tmux, Mode::Blocks, Mode::Mono] {
+        let mut doc = Renderer::new(mode).render(source, 88, "");
+        let jobs = all(&doc);
+        assert_eq!(jobs.len(), 2);
+        let missing = jobs[0].failed("[Image not found]");
+        let invalid = jobs[1].render(b"broken");
+        assert!(doc.apply([
+            jobs[0].dimensions(23, 20).unwrap(),
+            missing.clone(),
+            invalid
+        ]));
+        for width in [88, 26, 100] {
+            doc.resize(width);
+            assert_eq!(doc.visible(0..doc.height()).count(), 4);
+            assert!(all(&doc).is_empty());
+            for (i, item) in doc.media().iter().enumerate() {
+                let message = ["[Image not found]", "[Image decode failed]"][i % 2];
+                assert_eq!(item.status(), Status::Failed(message));
+                let lines = &doc.lines()[item.lines_in_row().unwrap()];
+                assert!(lines.iter().all(|l| l.width() <= width.into()));
+                if width > 26 {
+                    assert!(lines.iter().any(|l| l.to_string().contains(message)));
+                }
+            }
+        }
+        assert!(doc.invalidate(jobs[0].id()));
+        assert!(!doc.apply([missing]));
+        let retry = all(&doc);
+        assert_eq!(retry.len(), 1);
+        assert!(doc.apply([retry[0].render(&pixels(8, 8, ImageFormat::Png))]));
+        assert_eq!(doc.media()[0].status(), Status::Ready);
+        assert_eq!(doc.media()[2].status(), Status::Ready);
+        assert!(
+            !doc.lines()
+                .iter()
+                .any(|l| l.to_string().contains("not found"))
+        );
+    }
+}
+
+#[test]
+fn render_exceptions_are_not_reported_as_corrupt_input() {
+    let mut doc = Renderer::new(Mode::Kitty).render("![](a.png)", 50, "");
+    let update =
+        all(&doc)[0].render_measured(&pixels(12, 10, ImageFormat::Png), |_| panic!("test"));
+    assert!(doc.apply([update]));
+    assert_eq!(doc.media()[0].status(), Status::Failed("[Render failed]"));
+    assert!(
+        doc.lines()
+            .iter()
+            .any(|l| l.to_string().contains("[Render failed]"))
+    );
 }

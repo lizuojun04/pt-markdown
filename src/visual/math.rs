@@ -104,6 +104,7 @@ impl Diagram {
         }
         match &self.art {
             Some(Art::Text(lines)) => lines[0].width(),
+            Some(Art::Failed(message)) => message.width(),
             _ => self.src.width(),
         }
     }
@@ -115,6 +116,9 @@ impl Diagram {
                 return " ".repeat(cols).into();
             }
             Some(Art::Text(lines)) => lines[0].to_string(),
+            Some(Art::Failed(message)) => {
+                return crate::clip((*message).to_owned(), cols as u16).fg(theme::CORAL);
+            }
             _ => self.src.to_string(),
         };
         let text = crate::clip(text, cols as u16);

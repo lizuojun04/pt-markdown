@@ -52,7 +52,7 @@ assert!(top < page.height());
 1. 用 `pending(top..end)` 按行获取任务，范围可自行加入前后预取。文档内同一图片的多个位置共享 ID，正文和表格也可复用。调用方用 ID 管理在途任务。外部文件内容变化时调用 `invalidate(id)`，旧请求的结果会失效。
 2. 路径、URL、访问权限、代理、网络下载、远程文件读取和视频解码均由应用处理。`base` 用于路径显示。渲染器不会打开 Markdown 中给出的文件和 URL，SVG 的外部图像引用也不会加载。
 3. 图片默认以 16∶9 占位，图形模式下限高 14 行。可用 `header` 读头，或用 `dimensions` 传入探测到的原始尺寸。传入 `render_measured` 的回调可提前提交测量。提交前用 `anchor` 记录阅读位置，提交后用 `locate` 跟随同一张图或表格行。这个锚点适用于同一份源码的媒体重排。
-4. 普通图片和 GIF 向 `render` 传入编码文件，视频传入已解码的首帧 PNG 或 JPEG。需要时用 `with_duration` 加上毫秒时长。公式、Mermaid 传空切片。获取失败调用 `failed`。应用决定是否重新加载。PNG、JPEG、GIF、WebP、BMP、ICO、SVG 均可作为图片输入。
+4. 普通图片和 GIF 向 `render` 传入编码文件，视频传入已解码的首帧 PNG 或 JPEG。需要时用 `with_duration` 加上毫秒时长。公式、Mermaid 传空切片。获取失败时由应用调用 `request.failed("[Image not found]")` 等并提交结果。只传入可信的单行静态提示，避免显示原始路径、URL 或进程输出。库对无效图片返回 `[Image decode failed]`，对渲染异常返回 `[Render failed]`。正文、表格及 `Status::Failed` 使用同一提示。可见的错误项保留行位置，应用可在预览中显示提示，或用 `invalidate` 重新加载。PNG、JPEG、GIF、WebP、BMP、ICO、SVG 均可作为图片输入。
 5. 全屏使用 `Diagram::viewer` 或 `Viewer::image`。应用自行决定按键、选中对象、播放时钟与解码方式。用 `Viewer::frame` 传递来自可信解码器的 PNG 帧，通过 `adjust` 缩放和平移，`canvas` 绘制。图形模式先放置新帧再删除旧帧。
 6. `Diagram::copy` 返回 `Payload`。原文件返回目标引用，应用解析后写入剪贴板。公式和图表可导出 PNG 或源码。复制动图或视频当前帧需提供当前 `Viewer`。字符模式复制静态图片画面时也应提供由原图构造的 `Viewer`。
 

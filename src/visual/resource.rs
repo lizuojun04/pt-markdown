@@ -109,12 +109,9 @@ impl Request {
             fingerprint: None,
         })
     }
-    pub fn failed(&self) -> Update {
-        let message = if self.kind == Kind::Picture {
-            "[Image unavailable]"
-        } else {
-            "[Render failed]"
-        };
+    /// Complete a request that the caller could not load. Use a trusted,
+    /// single-line display label, never raw paths, URLs or process output.
+    pub fn failed(&self, message: &'static str) -> Update {
         Update {
             id: self.id,
             size: None,
@@ -158,8 +155,10 @@ impl Request {
                 picture::render(bytes, graphics, &measured)
             }
         }));
-        let Ok(Some(output)) = output else {
-            return self.failed();
+        let output = match output {
+            Ok(Some(output)) => output,
+            Ok(None) => return self.failed("[Image decode failed]"),
+            Err(_) => return self.failed("[Render failed]"),
         };
         let art = match output {
             Output::Png(data, w, h) => {

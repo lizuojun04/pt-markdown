@@ -26,7 +26,7 @@ impl Diagram {
     fn fallback(&self) -> Span<'static> {
         match (&self.kind, &self.art) {
             (Kind::Picture, None) => "Loading image…".fg(theme::SUBTEXT0),
-            (Kind::Picture, Some(Art::Failed(message))) => (*message).fg(theme::CORAL),
+            (_, Some(Art::Failed(message))) => (*message).fg(theme::CORAL),
             _ => self.src.to_string().fg(theme::TEAL),
         }
     }

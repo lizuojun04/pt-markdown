@@ -48,7 +48,7 @@ fn incremental_revisions_match_fresh_layout_and_keep_live_work() {
     );
     assert_eq!(image, doc.media()[1].id());
     doc.configure(Renderer::default(), 71);
-    assert!(!doc.apply([job.failed()]));
+    assert!(!doc.apply([job.failed("[Render failed]")]));
     assert_ne!(image, doc.media()[1].id());
     doc.replace("### Done");
     assert!(doc.media().is_empty() && doc.snippets().is_empty());
