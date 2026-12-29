@@ -3,6 +3,8 @@ use crate::theme;
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use ratatui::{prelude::*, style::Stylize};
 
+mod callouts;
+pub(crate) use callouts::Callouts;
 mod emphasis;
 mod fences;
 use fences::Fence;
@@ -253,7 +255,8 @@ pub(crate) fn markdown_body(
     let protected = math::protect_dollars(s, prose);
     let normalized = math::brackets(&protected, prose);
     let protected = math::protect_pipes(&normalized, options);
-    let s = protected.as_ref();
+    let (prepared, mut headers) = renderer.plugins.callouts.prepare(&protected, options);
+    let s = prepared.as_ref();
     let source = emphasis::prepare(s, options);
     let registry = &renderer.plugins.fences;
     let mut events = Parser::new_ext(&source, options)
@@ -261,16 +264,21 @@ pub(crate) fn markdown_body(
         .map(|(event, range)| {
             if let Event::Start(Tag::CodeBlock(block)) = &event {
                 let renderer = registry.resolve(block, &source[range]);
-                return (event, Some(renderer));
+                return (event, Some(renderer), None);
             }
             if matches!(source, std::borrow::Cow::Owned(_))
                 && let Event::Text(ref text) = event
                 && text.as_ref() == &source[range.clone()]
                 && source[range.clone()] != s[range.clone()]
             {
-                return (Event::Text(s[range].into()), None);
+                return (Event::Text(s[range].into()), None, None);
             }
-            (event, None)
+            let header = if matches!(event, Event::Start(Tag::BlockQuote(_))) {
+                headers.remove(&range.start)
+            } else {
+                None
+            };
+            (event, None, header)
         });
     let mut layout = VisualLayout::new(diagrams.as_deref_mut(), renderer, width);
     code.snippets.clear();
@@ -292,7 +300,7 @@ pub(crate) fn markdown_body(
 }
 
 fn blocks<'a>(
-    events: &mut impl Iterator<Item = (Event<'a>, Option<Fence>)>,
+    events: &mut impl Iterator<Item = (Event<'a>, Option<Fence>, Option<callouts::Header<'a>>)>,
     width: usize,
     cwd: &str,
     layout: &mut VisualLayout<'_>,
@@ -309,7 +317,7 @@ fn blocks<'a>(
     let mut rows: Vec<Lines> = vec![];
     let mut alignment = vec![];
     let mut pictures = vec![];
-    while let Some((e, renderer)) = events.next() {
+    while let Some((e, renderer, header)) = events.next() {
         let e = match e {
             Event::Text(t) if fence.is_none() && t.contains('\t') => {
                 Event::Text(t.replace('\t', "    ").into())
@@ -386,7 +394,7 @@ fn blocks<'a>(
             }
             Event::Start(Tag::Image { dest_url, .. }) => {
                 let mut alt = String::new();
-                for (e, _) in events.by_ref() {
+                for (e, _, _) in events.by_ref() {
                     match e {
                         Event::End(TagEnd::Image) => break,
                         Event::Text(t) | Event::Code(t) => alt.push_str(&t),
@@ -469,23 +477,11 @@ fn blocks<'a>(
             }
             Event::End(TagEnd::FootnoteDefinition) => lists.flush(&mut out, &mut line, width),
             Event::FootnoteReference(name) => line.push_span(format!("[{name}]").fg(theme::SKY)),
-            Event::Start(Tag::BlockQuote(alert)) => {
+            Event::Start(Tag::BlockQuote(_)) => {
                 lists.flush(&mut out, &mut line, width);
-                let inner = width.saturating_sub(2).max(1);
-                let mut quote = vec![];
-                let rail = if let Some(kind) = alert {
-                    let (name, color) = markup::alert(kind);
-                    quote.extend(wrap(Line::from(name).fg(color).bold(), inner));
-                    color
-                } else {
-                    theme::TEAL
-                };
-                quote.extend(blocks(events, inner, cwd, layout, snippets));
-                if width > 2 {
-                    for row in &mut quote {
-                        row.spans.insert(0, "▋ ".fg(rail));
-                    }
-                }
+                let quote = callouts::quote(header, width, |inner| {
+                    blocks(events, inner, cwd, layout, snippets)
+                });
                 push_block(&mut out, quote);
             }
             Event::End(TagEnd::BlockQuote(_)) => break,

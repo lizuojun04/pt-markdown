@@ -1,7 +1,7 @@
 use ratatui::prelude::*;
 
 mod plugins;
-pub(crate) use plugins::StyleSet;
+pub(crate) use plugins::{StyleSet, explicit_color, plugin_text};
 
 // Terminal theme.
 pub const NIGHT_ACCENT: Color = Color::Rgb(122, 162, 247);

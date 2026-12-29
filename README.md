@@ -56,6 +56,47 @@ assert!(top < page.height());
 5. 全屏使用 `Diagram::viewer` 或 `Viewer::image`。应用自行决定按键、选中对象、播放时钟与解码方式。用 `Viewer::frame` 传递来自可信解码器的 PNG 帧，通过 `adjust` 缩放和平移，`canvas` 绘制。图形模式先放置新帧再删除旧帧。
 6. `Diagram::copy` 返回 `Payload`。原文件返回目标引用，应用解析后写入剪贴板。公式和图表可导出 PNG 或源码。复制动图或视频当前帧需提供当前 `Viewer`。字符模式复制静态图片画面时也应提供由原图构造的 `Viewer`。
 
+## Callouts
+
+在引用的第一行写 `[!类型]`。标记不区分大小写，同一行的文字会替换默认标题。两个独立的提示块之间留一个空行。正文支持嵌套引用、任务列表、表格和代码块。未注册的类型保留为普通引用。
+
+```markdown
+> [!WARNING] 观测前检查
+> 请确认设备时间，**不要覆盖原始记录**。
+>
+> > [!TIP]
+> > 先备份昨天的记录。
+
+> [!TODO]
+> - [x] 校准传感器
+> - [ ] 复核读数
+```
+
+内置 27 个标记，各自保留名称，同组共用图标和颜色。
+
+| 用途 | 标记 |
+|---|---|
+| 信息、摘要、待办 | `NOTE` / `INFO`、`ABSTRACT` / `SUMMARY` / `TLDR`、`TODO` |
+| 建议、完成 | `TIP` / `HINT`、`SUCCESS` / `CHECK` / `DONE` |
+| 重要、示例 | `IMPORTANT`、`EXAMPLE` |
+| 警告、提问 | `WARNING` / `ATTENTION`、`QUESTION` / `HELP` / `FAQ` |
+| 风险、异常 | `CAUTION`、`FAILURE` / `FAIL` / `MISSING`、`DANGER` / `ERROR`、`BUG` |
+| 引用 | `QUOTE` / `CITE` |
+
+通过 `Plugins::new` 的 `markdown.callouts` 新增类型或覆盖单个标记。省略的字段保留原值，后面的声明只覆盖指定字段。默认图标使用 Nerd Font，设为 `""` 可隐藏图标。下面的配置添加 `[!PERFORMANCE]`，并把 `[!TIP]` 的标题改为中文。
+
+```json
+[{
+  "id": "observation",
+  "markdown": {
+    "callouts": {
+      "performance": {"title":"Performance","icon":"󰓅","color":"#74D6C1","quote":"┃"},
+      "tip": {"title":"建议"}
+    }
+  }
+}]
+```
+
 ## 样式与协议
 
 支持标题、粗斜体、删除线、高亮、任务列表、嵌套引用、GitHub Alerts、脚注、常用 HTML、文件和网页链接、带语言图标的高亮代码、对齐表格、行内与独立公式、Mermaid。表格单元格可混排图片、视频封面、GIF 首帧和公式。

@@ -4,6 +4,11 @@ fn matches_pua_and_ptv_cells() {
     use ratatui::{buffer::Buffer, prelude::*};
     let source = include_str!("fixtures/reference.md");
     // Reference cells captured independently from both applications, in theme order below.
+    // The original Note heading had no icon.
+    let renderer = Renderer::default().with_plugins(Plugins::new(
+        &serde_json::json!([{"markdown":{"callouts":{"note":{"icon":""}}}}]),
+        "terminal",
+    ));
     for (width, expected) in [
         (
             27u16,
@@ -33,7 +38,7 @@ fn matches_pua_and_ptv_cells() {
             ],
         ),
     ] {
-        let doc = Renderer::default().render(source, width, "/lab");
+        let doc = renderer.render(source, width, "/lab");
         let lines = doc.lines();
         let area = Rect::new(0, 0, width, lines.len() as u16);
         for (theme, want) in ["tide", "plain", "night", "terminal"]

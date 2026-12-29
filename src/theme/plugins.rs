@@ -25,7 +25,11 @@ fn rgb(value: &Value) -> Option<Color> {
     u32::from_str_radix(hex, 16).ok().map(Color::from_u32)
 }
 
-fn glyph(value: &Value) -> Option<&str> {
+pub(crate) fn explicit_color(value: &Value) -> Option<Color> {
+    rgb(value).map(icon_color)
+}
+
+pub(crate) fn plugin_text(value: &Value) -> Option<&str> {
     value
         .as_str()
         .filter(|s| !s.trim().is_empty() && !s.contains(char::is_control))
@@ -110,11 +114,12 @@ impl StyleSet {
         for (_, plugin) in installed {
             let icons = &plugin["icons"];
             for (lang, mark) in icons["code"].as_object().into_iter().flatten() {
-                if let (Some(icon), Some(color)) = (glyph(&mark["glyph"]), rgb(&mark["color"])) {
-                    plugins.code.insert(
-                        lang.to_ascii_lowercase(),
-                        (icon.to_owned(), icon_color(color)),
-                    );
+                if let (Some(icon), Some(color)) =
+                    (plugin_text(&mark["glyph"]), explicit_color(&mark["color"]))
+                {
+                    plugins
+                        .code
+                        .insert(lang.to_ascii_lowercase(), (icon.to_owned(), color));
                 }
             }
         }

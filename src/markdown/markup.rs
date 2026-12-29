@@ -3,7 +3,7 @@ use htmd::{
     HtmlToMarkdown,
     element_handler::{Element, Handlers},
 };
-use pulldown_cmark::{BlockQuoteKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use ratatui::prelude::*;
 use std::borrow::Cow;
 
@@ -25,16 +25,6 @@ pub(super) fn heading(level: HeadingLevel) -> Style {
         H4 => strong.fg(theme::H4),
         H5 => strong.fg(theme::H5),
         H6 => strong.fg(theme::H6).italic(),
-    }
-}
-pub(super) fn alert(k: BlockQuoteKind) -> (&'static str, Color) {
-    use BlockQuoteKind::*;
-    match k {
-        Note => ("Note", theme::SAPPHIRE),
-        Tip => ("Tip", theme::MINT),
-        Important => ("Important", Color::from_u32(0xc8a8ff)),
-        Warning => ("Warning", theme::PEACH),
-        Caution => ("Caution", theme::CORAL),
     }
 }
 
@@ -267,7 +257,7 @@ mod tests {
             .collect::<Vec<_>>()
             .join("\n");
         assert!(
-            text.contains("▋ Warning")
+            text.contains("▋ 󰀪 Warning")
                 && text.contains("Title\nMore")
                 && text.contains("[1] Detail"),
             "{text}"
@@ -288,14 +278,13 @@ mod tests {
     }
     #[test]
     fn alert_bars_keep_their_color_across_wrapped_titles_and_bodies() {
-        for kind in [
-            BlockQuoteKind::Note,
-            BlockQuoteKind::Tip,
-            BlockQuoteKind::Important,
-            BlockQuoteKind::Warning,
-            BlockQuoteKind::Caution,
+        for (name, color) in [
+            ("Note", theme::SAPPHIRE),
+            ("Tip", theme::MINT),
+            ("Important", Color::from_u32(0xc8a8ff)),
+            ("Warning", theme::PEACH),
+            ("Caution", theme::CORAL),
         ] {
-            let (name, color) = alert(kind);
             let source = format!("> [!{}]\n> 一段需要换行的内容", name.to_uppercase());
             let lines = markdown(&source, 9, "");
             assert!(lines.len() > 2);
