@@ -33,6 +33,13 @@ impl Mode {
         if env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty()) {
             return Self::Mono;
         }
+        Self::detect_transport()
+    }
+
+    /// Probe terminal protocol support independently of the display palette.
+    /// NO_COLOR does not disable clipboard or notification escape sequences.
+    #[cfg(feature = "terminal")]
+    pub fn detect_transport() -> Self {
         if env::var_os("TMUX").is_none() && env::var_os("TMUX_PANE").is_none() {
             return if env::var("TERM").as_deref() == Ok("xterm-kitty") {
                 Self::Kitty

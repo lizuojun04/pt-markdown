@@ -250,11 +250,13 @@ impl Document {
         anchor
             .point
             .and_then(|(pin, offset)| {
-                let end = match pin {
-                    Pin::Rule(i) => *self.rules.get(i)?,
-                    Pin::Band(i) => self.media.get(i)?.band().end,
-                };
-                Some(end.saturating_add_signed(offset))
+                Some(match pin {
+                    Pin::Rule(i) => self.rules.get(i)?.saturating_add_signed(offset),
+                    Pin::Band(i) => {
+                        let band = self.media.get(i)?.band();
+                        band.end.saturating_add_signed(offset).max(band.start)
+                    }
+                })
             })
             .unwrap_or(anchor.row)
             .min(self.height().saturating_sub(1))

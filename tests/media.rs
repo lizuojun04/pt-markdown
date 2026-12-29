@@ -454,3 +454,26 @@ fn base64_frame_and_gallery_preserve_original_png_and_downscale_when_required() 
     );
     assert!(Viewer::frame_base64("AA==".repeat(8), Mode::Kitty, None).is_none());
 }
+
+#[test]
+fn shrinking_a_picture_keeps_a_reader_inside_the_picture() {
+    let mut doc = Renderer::new(Mode::Kitty).render(
+        format!(
+            "{}\n![](wide.png)\n\nAfter",
+            "prior paragraph\n\n".repeat(20)
+        ),
+        90,
+        "",
+    );
+    let old = doc.media()[0].lines_in_row().unwrap();
+    let anchor = doc.anchor(old.start + 1);
+    let job = all(&doc).pop().unwrap();
+    assert!(doc.apply([job.dimensions(640, 10).unwrap()]));
+    let new = doc.media()[0].lines_in_row().unwrap();
+    assert!(new.len() < old.len());
+    assert!(
+        new.contains(&doc.locate(anchor)),
+        "anchored at {}, expected {new:?}",
+        doc.locate(anchor)
+    );
+}
