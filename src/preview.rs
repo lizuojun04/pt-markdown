@@ -38,6 +38,15 @@ pub struct Viewer {
 impl Viewer {
     /// Load original image bytes for zoom and export, including in block mode.
     pub fn image(bytes: &[u8], mode: Mode) -> Option<Self> {
+        Self::decoded(bytes, mode, None)
+    }
+    /// Keep a validated PNG payload for terminals accepting base64 directly.
+    pub fn image_base64(data: String, mode: Mode) -> Option<Self> {
+        let bytes = STANDARD.decode(&data).ok()?;
+        let png = (image::guess_format(&bytes).ok()? == ImageFormat::Png).then_some(data);
+        Self::decoded(&bytes, mode, png)
+    }
+    fn decoded(bytes: &[u8], mode: Mode, original: Option<String>) -> Option<Self> {
         let image = crate::visual::decoded(bytes)?;
         let (w, h) = image.dimensions();
         if !mode.graphics() {
@@ -47,7 +56,7 @@ impl Viewer {
                 h,
             ));
         }
-        Some(Self::graphic(Texture::from_image(mode, &image)?, w, h))
+        Some(Self::graphic(Texture::new(mode, &image, original)?, w, h))
     }
 
     /// An encoded PNG frame from the caller's trusted decoder. No second
@@ -77,6 +86,38 @@ impl Viewer {
         ))
     }
 
+    /// An encoded PNG frame sent by a trusted decoder over a text transport.
+    /// On a graphics terminal the original payload goes straight to the texture.
+    pub fn frame_base64(data: String, mode: Mode, max_side: Option<u32>) -> Option<Self> {
+        if mode.graphics() {
+            let head = STANDARD.decode(data.get(..32)?).ok()?;
+            if !head.starts_with(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR") {
+                return None;
+            }
+            let w = u32::from_be_bytes(head.get(16..20)?.try_into().ok()?);
+            let h = u32::from_be_bytes(head.get(20..24)?.try_into().ok()?);
+            if w == 0 || h == 0 {
+                return None;
+            }
+            if max_side.is_none_or(|limit| w.max(h) <= limit) {
+                return Some(Self::graphic(
+                    Texture::from_png(mode, data).playback(),
+                    w,
+                    h,
+                ));
+            }
+        }
+        Self::frame(&STANDARD.decode(data).ok()?, mode, max_side)
+    }
+    pub fn bytes(&self) -> usize {
+        match &self.picture {
+            Picture::Blocks(img, _) => img.as_bytes().len(),
+            Picture::Graphic(t) => t.bytes(),
+        }
+    }
+    pub fn is_graphic(&self) -> bool {
+        matches!(self.picture, Picture::Graphic(_))
+    }
     pub fn dimensions(&self) -> (u32, u32) {
         (self.size.0 as u32, self.size.1 as u32)
     }

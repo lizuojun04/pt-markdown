@@ -63,6 +63,7 @@ impl Document {
         } else {
             text
         };
+        self.code.reclaim(&mut self.lines);
         self.lines = markdown::markdown_body(
             text,
             self.width.max(1) as usize,
@@ -78,6 +79,10 @@ impl Document {
 
     pub fn source(&self) -> &str {
         &self.source
+    }
+    /// Recover the owned source when moving a document to a new resource scope.
+    pub fn into_source(self) -> String {
+        self.source
     }
     pub fn renderer(&self) -> &Renderer {
         &self.renderer
@@ -142,6 +147,7 @@ impl Document {
         {
             return;
         }
+        self.code.discard_frames();
         self.width = width;
         self.renderer = renderer;
         self.layout();
@@ -149,8 +155,17 @@ impl Document {
     pub fn resize(&mut self, width: u16) {
         if self.width != width {
             self.width = width;
+            self.code.discard_frames();
             self.layout();
         }
+    }
+
+    /// Resolve an in-flight request without scanning the document.
+    pub fn request(&self, id: MediaId) -> Option<Request> {
+        self.index
+            .occurrences(id)
+            .next()
+            .map(|i| self.media[i].request())
     }
 
     /// Visible occurrences in row order, including multiple placements of one asset.
@@ -180,17 +195,33 @@ impl Document {
         }
         changed
     }
+    /// Drop cached offscreen artwork while retaining geometry and generation.
+    /// The caller can restore a hit with apply or request it on next visibility.
+    pub fn release(&mut self, id: MediaId) {
+        for i in self.index.occurrences(id) {
+            self.media[i].release();
+        }
+    }
+
     /// Invalidate all placements of a resource, including its in-flight work.
     pub fn invalidate(&mut self, id: MediaId) -> bool {
-        if !self.index.heads.contains_key(&id) {
-            return false;
+        self.invalidate_many([id])
+    }
+    pub fn invalidate_many(&mut self, ids: impl IntoIterator<Item = MediaId>) -> bool {
+        let mut changed = false;
+        for id in ids {
+            let mut replacement = None;
+            for i in self.index.occurrences(id) {
+                if self.media[i].id() == id {
+                    self.media[i].reset(*replacement.get_or_insert_with(MediaId::new));
+                    changed = true;
+                }
+            }
         }
-        let next = MediaId::new();
-        for i in self.index.occurrences(id) {
-            self.media[i].reset(next);
+        if changed {
+            self.layout();
         }
-        self.layout();
-        true
+        changed
     }
 
     pub fn anchor(&self, row: usize) -> Anchor {

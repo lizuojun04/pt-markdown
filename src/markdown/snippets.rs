@@ -44,49 +44,129 @@ pub struct Snippet {
     pub source: Arc<str>,
 }
 
-/// Cache only the highlighter output of the current revision. Wrapping,
-/// palettes and fence icons may change independently on the next layout.
 #[derive(Default)]
 pub(crate) struct CodeCache {
     pub snippets: Vec<Snippet>,
-    highlighted: Vec<(Arc<str>, String, Lines)>,
+    entries: Vec<Entry>,
+    pub(super) unprefixed: bool,
 }
-impl CodeCache {
-    pub fn finish(&mut self) {
-        self.highlighted.truncate(self.snippets.len());
-    }
 
-    fn body(&mut self, source: String, lang: &str) -> (Arc<str>, Lines) {
-        let i = self.snippets.len();
-        if let Some((raw, syntax, rows)) = self.highlighted.get(i)
-            && lang == syntax
-            && raw.as_ref() == source
+#[derive(Default)]
+struct Entry {
+    raw: Arc<str>,
+    lang: String,
+    highlighted: Lines,
+    cursor: Option<Box<syntect::easy::HighlightLines<'static>>>,
+    range: Range<usize>,
+    frame: Lines,
+}
+
+impl Entry {
+    fn update(&mut self, source: String, lang: &str, streaming: bool) {
+        if self.lang == lang && self.raw.as_ref() == source {
+            if !streaming {
+                self.cursor = None;
+            }
+            return;
+        }
+        self.frame.clear();
+        let mut start = 0;
+        let mut cursor = if self.lang == lang
+            && source.starts_with(self.raw.as_ref())
+            && let Some(cursor) = self.cursor.take()
         {
-            return (raw.clone(), rows.clone());
-        }
-        let raw: Arc<str> = source.into();
-        let rows = code(&clean(&raw), lang);
-        let entry = (raw.clone(), lang.to_owned(), rows.clone());
-        if i == self.highlighted.len() {
-            self.highlighted.push(entry);
+            start = self.raw.rfind('\n').map_or(0, |n| n + 1);
+            if start < self.raw.len() {
+                self.highlighted.pop();
+            }
+            *cursor
         } else {
-            self.highlighted[i] = entry;
+            self.highlighted.clear();
+            super::highlighter(lang)
+        };
+        // Only complete lines may advance the persistent syntax state.
+        let tail = &source[start..];
+        let end = if streaming {
+            tail.rfind('\n').map_or(0, |n| n + 1)
+        } else {
+            tail.len()
+        };
+        self.highlighted
+            .extend(super::highlight(&clean(&tail[..end]), lang, &mut cursor));
+        if streaming {
+            if end < tail.len() {
+                let (colors, parse) = cursor.state();
+                cursor = syntect::easy::HighlightLines::from_state(
+                    &super::THEME,
+                    colors.clone(),
+                    parse.clone(),
+                );
+                let mut partial =
+                    syntect::easy::HighlightLines::from_state(&super::THEME, colors, parse);
+                self.highlighted
+                    .extend(super::highlight(&clean(&tail[end..]), lang, &mut partial));
+            }
+            self.cursor = Some(Box::new(cursor));
+        } else {
+            self.cursor = None;
         }
-        (raw, rows)
+        self.raw = source.into();
+        self.lang = lang.into();
     }
 }
 
-// Mark the actual frame, not its border characters. Lists can insert blank
-// rows and diagrams can change height before the final coordinates are known.
+impl CodeCache {
+    // Move complete top-level frames out of the previous layout. Nested frames
+    // carry parent prefixes, so only their syntax highlighting is reusable.
+    pub fn discard_frames(&mut self) {
+        for entry in &mut self.entries {
+            entry.range = 0..0;
+        }
+    }
+    pub fn reclaim(&mut self, lines: &mut Lines) {
+        for entry in &mut self.entries {
+            let range = std::mem::take(&mut entry.range);
+            entry.frame = lines[range].iter_mut().map(std::mem::take).collect();
+        }
+    }
+    pub fn finish(&mut self, lines: &mut Lines) {
+        self.entries.truncate(self.snippets.len());
+        if self.entries.is_empty() {
+            return;
+        }
+        let mut pending = self.snippets.iter_mut().zip(&mut self.entries);
+        for (index, line) in lines.iter_mut().enumerate() {
+            if line.style.add_modifier.contains(Modifier::HIDDEN) {
+                line.style.add_modifier.remove(Modifier::HIDDEN);
+                let (snippet, entry) = pending.next().unwrap();
+                snippet.lines.start = index;
+                snippet.lines.end += index;
+                if !entry.range.is_empty() {
+                    entry.range = snippet.lines.clone();
+                }
+            }
+        }
+    }
+}
+
 pub(super) fn frame(
     source: String,
     lang: &str,
     width: usize,
     cache: &mut CodeCache,
     renderer: &crate::Renderer,
+    streaming: bool,
 ) -> Lines {
-    let (source, body) = cache.body(source, lang);
-    let mut lines = framed_code(body, lang, width, renderer);
+    let i = cache.snippets.len();
+    if i == cache.entries.len() {
+        cache.entries.push(Entry::default());
+    }
+    let entry = &mut cache.entries[i];
+    entry.update(source, lang, streaming);
+    let mut lines = std::mem::take(&mut entry.frame);
+    if !cache.unprefixed || lines.is_empty() {
+        lines = framed_code(entry.highlighted.clone(), lang, width, renderer);
+    }
     if width < 7 {
         lines = lines
             .into_iter()
@@ -95,22 +175,15 @@ pub(super) fn frame(
     }
     if let Some(first) = lines.first_mut() {
         first.style.add_modifier.insert(Modifier::HIDDEN);
+        entry.range = if cache.unprefixed {
+            0..lines.len()
+        } else {
+            0..0
+        };
         cache.snippets.push(Snippet {
             lines: 0..lines.len(),
-            source,
+            source: entry.raw.clone(),
         });
     }
     lines
-}
-
-pub(super) fn locate(lines: &mut Lines, snippets: &mut [Snippet]) {
-    let mut pending = snippets.iter_mut();
-    for (index, line) in lines.iter_mut().enumerate() {
-        if line.style.add_modifier.contains(Modifier::HIDDEN) {
-            line.style.add_modifier.remove(Modifier::HIDDEN);
-            let snippet = pending.next().unwrap();
-            snippet.lines.start = index;
-            snippet.lines.end += index;
-        }
-    }
 }

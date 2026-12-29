@@ -109,3 +109,126 @@ fn narrow_or_hidden_viewports_survive_unicode_and_incomplete_fences() {
         }
     }
 }
+
+#[test]
+fn static_views_use_the_same_local_plugins_without_media_or_control_sequences() {
+    let custom = Renderer::new(Mode::Kitty).with_plugins(Plugins::new(
+        &json!([{"id":"demo","markdown":{"fences":{"data":"table","run":"code:rust"}},
+            "icons":{"code":{"rust":{"glyph":"R","color":"#123456"}}}}]),
+        "terminal",
+    ));
+    let source = "~~~data\nx\ty\na\tb\n~~~\n\n~~~run\nfn main() {}\n~~~";
+    let text = custom.render_text(source, 60, "");
+    assert_eq!(&text, custom.render(source, 60, "").lines());
+    assert_eq!(text[0].to_string(), "x  │ y ");
+    assert!(text.iter().any(|l| l.to_string().contains("R rust")));
+    let plain = Renderer::default().render_text(source, 60, "");
+    assert_ne!(plain, text);
+    let link = custom.render_text("![demo](image.png)\x1b", 60, "");
+    assert!(
+        link.iter()
+            .all(|line| !line.to_string().contains(['\x1b', '\u{10eeee}']))
+    );
+}
+
+#[test]
+fn host_semantic_colors_do_not_rewrite_graphics_or_other_cells() {
+    let plugins = Plugins::new(
+        &json!([{"id":"test","theme":{"base":"night","colors":{"h1":"#123456","success":"#00FF00"}}}]),
+        "test",
+    );
+    let mut buf = Buffer::empty(Rect::new(0, 0, 4, 1));
+    let status = Color::Indexed(250);
+    buf.content[0].set_fg(pt_markdown::theme::H1);
+    buf.content[1].set_fg(status);
+    buf.content[2]
+        .set_symbol(pt_markdown::graphics::ANCHOR)
+        .set_fg(status);
+    buf.content[3]
+        .set_symbol("▀")
+        .set_fg(status)
+        .set_bg(Color::Red);
+    assert_eq!(plugins.base_theme(), "night");
+    plugins.apply_cells_with(&mut buf.content, |fg| {
+        if fg == status {
+            plugins.color_override(pt_markdown::theme::GREEN, "")
+        } else {
+            None
+        }
+    });
+    assert_eq!(buf.content[0].fg, Color::from_u32(0x123456));
+    assert_eq!(buf.content[1].fg, Color::from_u32(0x00ff00));
+    assert_eq!(buf.content[2].fg, status);
+    assert_eq!(buf.content[3].fg, status);
+}
+
+#[test]
+fn partial_multiline_code_and_reclaimed_frames_match_clean_renders() {
+    let mut renderer = Renderer::new(Mode::Kitty);
+    let mut doc = renderer.render("", 72, "");
+    for delta in [
+        "~~~rust\n",
+        "let x=/* 未",
+        "完成\n",
+        "注释 */ 3;\nlet y=\"",
+        "🌊\";",
+        "\n~~~\n",
+        "\n> ~~~rust\n> // hello\n> ~~~\n\n",
+        "tail",
+        "\n\n~~~diff\n+new\n-old\n~~~\n",
+        "end",
+    ] {
+        doc.append(delta);
+        assert_eq!(
+            doc.lines(),
+            renderer.render(doc.source(), 72, "").lines(),
+            "{delta:?}"
+        );
+    }
+    for source in [
+        "~~~rust\nfn f(){}\n~~~",
+        "prefix\n\n~~~rust\nfn f(){}\n~~~",
+        "> ~~~rust\n> fn f(){}\n> ~~~",
+        "~~~rust\nfn f(){}\n~~~",
+    ] {
+        doc.replace(source);
+        assert_eq!(doc.lines(), renderer.render(source, 72, "").lines());
+    }
+    for width in [12, 4, 43, 72] {
+        doc.resize(width);
+        doc.append("\nmore");
+        assert_eq!(
+            doc.lines(),
+            renderer.render(doc.source(), width, "").lines()
+        );
+    }
+    renderer = renderer.with_plugins(Plugins::new(
+        &json!([{"id":"rust","icons":{"code":{"rust":{"glyph":"X","color":"#abcdef"}}}}]),
+        "terminal",
+    ));
+    doc.configure(renderer.clone(), 72);
+    assert!(text(&doc).contains("X rust"));
+    assert_eq!(doc.lines(), renderer.render(doc.source(), 72, "").lines());
+}
+
+#[test]
+fn indented_streams_and_unfinished_fences_keep_parser_state_local() {
+    let renderer = Renderer::default();
+    let mut doc = renderer.render("", 54, "");
+    for part in [
+        "    let x = ",
+        "1;\n",
+        "    next\n",
+        "\n",
+        "~~~python\n",
+        "s = '''abc\n",
+        "\t",
+        "def",
+        "'''\n",
+        "print(s)",
+        "\n~~~",
+    ] {
+        doc.append(part);
+        assert_eq!(doc.lines(), renderer.render(doc.source(), 54, "").lines());
+    }
+}

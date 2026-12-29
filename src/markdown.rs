@@ -19,7 +19,8 @@ mod snippets;
 pub use snippets::Snippet;
 pub(crate) use snippets::{CodeCache, code_block};
 mod table;
-pub(crate) use table::{table_rules, tsv};
+pub(crate) use table::table_rules;
+pub use table::tsv;
 mod template;
 
 use std::sync::LazyLock;
@@ -47,7 +48,7 @@ pub fn wrap(line: Line<'static>, width: usize) -> Lines {
     wrap_indented(line, width, 0)
 }
 
-pub(crate) fn wrap_indented(line: Line<'static>, width: usize, indent: usize) -> Lines {
+pub fn wrap_indented(line: Line<'static>, width: usize, indent: usize) -> Lines {
     if line.width() <= width {
         return vec![line];
     }
@@ -140,44 +141,53 @@ static THEME: LazyLock<Theme> = LazyLock::new(|| {
     theme
 });
 pub fn code(src: &str, lang: &str) -> Lines {
+    highlight(src, lang, &mut highlighter(lang)).collect()
+}
+fn highlighter(lang: &str) -> HighlightLines<'static> {
     let syntax = SYNTAX
         .find_syntax_by_token(lang)
         .or_else(|| SYNTAX.find_syntax_by_extension(lang))
         .unwrap_or_else(|| SYNTAX.find_syntax_plain_text());
-    let mut highlighter = HighlightLines::new(syntax, &THEME);
-    src.split_inclusive('\n')
-        .map(|raw| {
-            let s = raw.trim_end_matches('\n');
-            if lang == "diff" {
-                let color = match s.chars().next() {
-                    Some('+') => Color::Green,
-                    Some('-') => Color::Red,
-                    Some('@') => Color::Cyan,
-                    _ => Color::Reset,
-                };
-                return Line::from(s.to_owned()).fg(color);
-            }
-            let spans = highlighter
-                .highlight_line(raw, &SYNTAX)
-                .unwrap_or_default()
-                .into_iter()
-                .map(|(style, t)| {
-                    let c = style.foreground;
-                    Span::styled(
-                        t.trim_end_matches('\n').to_owned(),
-                        Color::Rgb(c.r, c.g, c.b),
-                    )
-                })
-                .collect::<Vec<_>>();
-            if spans.is_empty() {
-                Line::from(s.to_owned())
-            } else {
-                Line::from(spans)
-            }
-        })
-        .collect()
+    HighlightLines::new(syntax, &THEME)
 }
-pub(crate) fn framed_block(
+
+fn highlight<'a>(
+    src: &'a str,
+    lang: &'a str,
+    highlighter: &'a mut HighlightLines<'static>,
+) -> impl Iterator<Item = Line<'static>> + 'a {
+    src.split_inclusive('\n').map(move |raw| {
+        let s = raw.trim_end_matches('\n');
+        if lang == "diff" {
+            let color = match s.chars().next() {
+                Some('+') => Color::Green,
+                Some('-') => Color::Red,
+                Some('@') => Color::Cyan,
+                _ => Color::Reset,
+            };
+            return Line::from(s.to_owned()).fg(color);
+        }
+        let spans = highlighter
+            .highlight_line(raw, &SYNTAX)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(style, t)| {
+                let c = style.foreground;
+                Span::styled(
+                    t.trim_end_matches('\n').to_owned(),
+                    Color::Rgb(c.r, c.g, c.b),
+                )
+            })
+            .collect::<Vec<_>>();
+        if spans.is_empty() {
+            Line::from(s.to_owned())
+        } else {
+            Line::from(spans)
+        }
+    })
+}
+/// Frame pre-styled lines, wrapping to the available cell width.
+pub fn framed_block(
     mut body: Lines,
     label: &str,
     hint: &str,
@@ -188,6 +198,11 @@ pub(crate) fn framed_block(
     if width < 7 {
         return body;
     }
+    let hint = if width >= 6 + label.width() + hint.width() {
+        hint
+    } else {
+        ""
+    };
     let label = crate::clip(
         label.to_owned(),
         width.saturating_sub(6 + hint.width()) as u16,
@@ -214,6 +229,30 @@ pub(crate) fn framed_block(
     lines.push(Line::from(format!("╰{}╯", "─".repeat(inner + 2))).fg(border));
     lines
 }
+/// Render plain tabular data with shared column widths across groups.
+/// The cells are literal text, including any Markdown delimiters.
+pub fn text_tables(groups: &[Vec<Vec<String>>], width: usize) -> Lines {
+    let groups: Vec<Vec<Lines>> = groups
+        .iter()
+        .map(|group| {
+            group
+                .iter()
+                .map(|row| {
+                    row.iter()
+                        .map(|cell| Line::from(clean(cell).replace('\n', "⏎")))
+                        .collect()
+                })
+                .collect()
+        })
+        .collect();
+    table::tables(
+        &groups,
+        width,
+        &[],
+        &mut VisualLayout::new(None, &crate::Renderer::default(), width),
+    )
+}
+
 fn gap(out: &mut Lines) {
     if out.last().is_some_and(|line| line.width() > 0) {
         out.push(Line::default());
@@ -283,12 +322,9 @@ pub(crate) fn markdown_body(
     let mut layout = VisualLayout::new(diagrams.as_deref_mut(), renderer, width);
     code.snippets.clear();
     let lines = blocks(&mut events, width, cwd, &mut layout, code);
-    code.finish();
-    let snippets = &mut code.snippets;
     let mut lines = layout.finish(lines, width);
-    if !snippets.is_empty() {
-        snippets::locate(&mut lines, snippets);
-    }
+    code.finish(&mut lines);
+    let snippets = &mut code.snippets;
     if let Some(diagrams) = diagrams {
         let count = snippets.len();
         snippets.extend(diagrams.iter().filter_map(crate::visual::Diagram::snippet));
@@ -491,6 +527,7 @@ fn blocks<'a>(
             }
             Event::End(TagEnd::CodeBlock) => {
                 let source = std::mem::take(&mut body);
+                snippets.unprefixed = width == layout.width && lists.empty() && width >= 7;
                 let block = fence
                     .take()
                     .unwrap()

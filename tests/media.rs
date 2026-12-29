@@ -393,3 +393,64 @@ fn render_exceptions_are_not_reported_as_corrupt_input() {
             .any(|l| l.to_string().contains("[Render failed]"))
     );
 }
+
+#[test]
+fn cached_art_is_explicitly_rebound_and_stale_replies_stay_rejected() {
+    let img = pixels(56, 48, ImageFormat::Png);
+    let r = Renderer::new(Mode::Kitty);
+    let mut doc = r.render("![](x.png)\n\n![](other.png)\n\n![](x.png)", 80, "/root");
+    let req = all(&doc);
+    let hit = req[0].render(&img).with_duration(3800);
+    assert!(hit.cache_bytes().unwrap() >= img.len());
+    assert!(
+        req[0]
+            .header(Cursor::new(&img))
+            .unwrap()
+            .reuse(&req[0])
+            .is_none()
+    );
+    assert!(req[0].failed("missing").reuse(&req[0]).is_none());
+    assert!(hit.reuse(&req[1]).is_none());
+    let other_mode = Renderer::default().render("![](x.png)", 80, "/root");
+    assert!(hit.reuse(&all(&other_mode)[0]).is_none());
+    assert!(doc.apply([hit.clone()]));
+    let rows = doc.height();
+    doc.release(req[0].id());
+    assert_eq!(doc.height(), rows);
+    assert!(doc.media().iter().all(|d| d.status() == Status::Pending));
+    assert!(doc.invalidate_many([req[0].id(), req[1].id(), req[0].id()]));
+    assert!(!doc.apply([hit.clone()]));
+    let target = all(&doc);
+    let new = hit.reuse(&target[0]).unwrap();
+    let mut preview = doc.media()[0].clone();
+    assert!(preview.apply(&new));
+    assert_eq!(preview.viewer().unwrap().dimensions(), (56, 48));
+    assert_eq!(doc.media()[0].status(), Status::Pending);
+    assert!(doc.apply([new]));
+    assert_eq!(doc.media()[2].duration_ms(), Some(3800));
+    assert_eq!(doc.height(), rows);
+}
+
+#[test]
+fn base64_frame_and_gallery_preserve_original_png_and_downscale_when_required() {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let png = pixels(120, 60, ImageFormat::Png);
+    let data = STANDARD.encode(&png);
+    for viewer in [
+        Viewer::image_base64(data.clone(), Mode::Kitty).unwrap(),
+        Viewer::frame_base64(data.clone(), Mode::Tmux, None).unwrap(),
+    ] {
+        assert_eq!(viewer.dimensions(), (120, 60));
+        assert!(viewer.is_graphic());
+        assert_eq!(viewer.png().unwrap(), png);
+        assert!(viewer.bytes() >= data.len());
+    }
+    let small = Viewer::frame_base64(data.clone(), Mode::Tmux, Some(40)).unwrap();
+    assert_eq!(small.dimensions(), (40, 20));
+    assert!(
+        !Viewer::frame_base64(data, Mode::Blocks, None)
+            .unwrap()
+            .is_graphic()
+    );
+    assert!(Viewer::frame_base64("AA==".repeat(8), Mode::Kitty, None).is_none());
+}

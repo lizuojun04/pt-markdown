@@ -104,10 +104,12 @@ impl Registry {
             CodeBlockKind::Fenced(info) => info.split_whitespace().next().unwrap_or_default(),
             CodeBlockKind::Indented => "",
         };
+        let streaming = !closed(raw);
         let renderer = self.0.get(&lang.to_lowercase()).filter(|r| {
-            (r.template.is_none() && matches!(r.target, Target::Code(_))) || closed(raw)
+            (r.template.is_none() && matches!(r.target, Target::Code(_))) || !streaming
         });
         Fence {
+            streaming,
             lang: lang.into(),
             renderer: renderer.cloned(),
         }
@@ -115,6 +117,7 @@ impl Registry {
 }
 
 pub(super) struct Fence {
+    streaming: bool,
     lang: String,
     renderer: Option<Renderer>,
 }
@@ -128,7 +131,14 @@ impl Fence {
         cache: &mut CodeCache,
     ) -> Lines {
         let Some(renderer) = self.renderer else {
-            return snippets::frame(source, &self.lang, width, cache, layout.renderer);
+            return snippets::frame(
+                source,
+                &self.lang,
+                width,
+                cache,
+                layout.renderer,
+                self.streaming,
+            );
         };
         let output = renderer.template.map(|template| template.expand(&source));
         match renderer.target {
@@ -146,10 +156,24 @@ impl Fence {
             Target::Code(alias) => {
                 let syntax = alias.as_deref().unwrap_or(&self.lang);
                 let Some(output) = output else {
-                    return snippets::frame(source, syntax, width, cache, layout.renderer);
+                    return snippets::frame(
+                        source,
+                        syntax,
+                        width,
+                        cache,
+                        layout.renderer,
+                        self.streaming,
+                    );
                 };
                 let index = cache.snippets.len();
-                let lines = snippets::frame(output, syntax, width, cache, layout.renderer);
+                let lines = snippets::frame(
+                    output,
+                    syntax,
+                    width,
+                    cache,
+                    layout.renderer,
+                    self.streaming,
+                );
                 if let Some(snippet) = cache.snippets.get_mut(index) {
                     snippet.source = source.into();
                 }

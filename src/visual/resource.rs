@@ -38,7 +38,7 @@ pub struct Request {
 /// One measurement or one terminal result. Safe to queue from a background worker.
 #[derive(Clone)]
 pub struct Update {
-    id: MediaId,
+    request: Request,
     size: Option<Size>,
     art: Option<Art>,
     duration: Option<u64>,
@@ -47,7 +47,43 @@ pub struct Update {
 
 impl Update {
     pub fn id(&self) -> MediaId {
-        self.id
+        self.request.id
+    }
+
+    /// Retained payload for a bounded cache. Partial measurements, fallbacks
+    /// and errors are not reusable.
+    pub fn cache_bytes(&self) -> Option<usize> {
+        match self.art.as_ref()? {
+            Art::Image(texture, ..) => Some(texture.bytes()),
+            Art::Text(lines) => Some(
+                lines.capacity() * size_of::<Line>()
+                    + lines
+                        .iter()
+                        .map(|l| {
+                            l.spans.capacity() * size_of::<Span>()
+                                + l.spans.iter().map(|s| s.content.len()).sum::<usize>()
+                        })
+                        .sum::<usize>(),
+            ),
+            Art::Source | Art::Failed(_) => None,
+        }
+    }
+
+    /// Explicit cache hit in the *same* application resource scope. Never
+    /// rebind a late worker reply. Only compatible, completed assets qualify.
+    pub fn reuse(&self, target: &Request) -> Option<Self> {
+        let original = &self.request;
+        (matches!(self.art, Some(Art::Image(..) | Art::Text(_)))
+            && original.mode == target.mode
+            && original.kind == target.kind
+            && original.table == target.table
+            && (!matches!(original.kind, Kind::Inline | Kind::Display)
+                || original.metrics == target.metrics)
+            && original.src == target.src)
+            .then(|| Self {
+                request: target.clone(),
+                ..self.clone()
+            })
     }
 
     /// Supply duration in milliseconds from the application's media probe.
@@ -68,6 +104,10 @@ impl Request {
     pub fn source(&self) -> &str {
         &self.src
     }
+    pub fn shared_source(&self) -> Arc<str> {
+        self.src.clone()
+    }
+
     pub fn mode(&self) -> Mode {
         self.mode
     }
@@ -102,7 +142,7 @@ impl Request {
             return None;
         };
         Some(Update {
-            id: self.id,
+            request: self.clone(),
             size: Some(size),
             art: None,
             duration: None,
@@ -113,7 +153,7 @@ impl Request {
     /// single-line display label, never raw paths, URLs or process output.
     pub fn failed(&self, message: &'static str) -> Update {
         Update {
-            id: self.id,
+            request: self.clone(),
             size: None,
             art: Some(Art::Failed(message)),
             duration: None,
@@ -173,7 +213,7 @@ impl Request {
             hash.finish()
         });
         Update {
-            id: self.id,
+            request: self.clone(),
             art: Some(art),
             size: None,
             duration: None,
@@ -224,8 +264,9 @@ impl Diagram {
             cell.fitted = None;
         }
     }
-    pub(crate) fn apply(&mut self, update: &Update) -> bool {
-        if self.id != update.id || self.status() != Status::Pending {
+    /// Update a detached occurrence for a preview without relaying out the document.
+    pub fn apply(&mut self, update: &Update) -> bool {
+        if self.id != update.id() || self.status() != Status::Pending {
             return false;
         }
         let mut changed = false;
@@ -245,6 +286,19 @@ impl Diagram {
             changed = true;
         }
         changed
+    }
+    pub(crate) fn release(&mut self) {
+        self.size = match &self.art {
+            Some(Art::Image(_, w, h)) => Some(Size::Pixels(*w, *h)),
+            Some(Art::Text(lines)) => lines
+                .first()
+                .map(|line| Size::Cells(line.width(), lines.len())),
+            _ => return,
+        };
+        self.art = None;
+        if let Some(cell) = &mut self.cell {
+            cell.fitted = None;
+        }
     }
     /// The original raster, not the fitted table thumbnail.
     pub fn viewer(&self) -> Option<crate::preview::Viewer> {

@@ -3,7 +3,7 @@ use crate::theme::TABLE_RULE;
 use pulldown_cmark::Alignment;
 use ratatui::prelude::*;
 
-pub(crate) fn tsv(source: &str, width: usize) -> Lines {
+pub fn tsv(source: &str, width: usize) -> Lines {
     let rows = source
         .strip_suffix('\n')
         .unwrap_or(source)

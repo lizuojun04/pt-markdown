@@ -80,7 +80,7 @@ fn tmux_value(format: &str) -> Option<String> {
         .then(|| String::from_utf8_lossy(&result.stdout).into_owned())
 }
 
-pub(crate) fn monochrome(buffer: &mut Buffer, area: Rect) {
+pub fn monochrome(buffer: &mut Buffer, area: Rect) {
     const SHADES: [&str; 10] = [" ", ".", ":", "-", "=", "+", "*", "#", "%", "█"];
     for y in area.rows() {
         let offset = buffer.index_of(y.x, y.y);

@@ -145,6 +145,16 @@ fn muted(r: u8, g: u8, b: u8, background: Color) -> Color {
 }
 
 impl crate::Plugins {
+    pub fn base_theme(&self) -> &str {
+        self.styles
+            .theme(&self.selected)
+            .map_or(&self.selected, |p| p.base)
+    }
+    pub fn color_override(&self, fg: Color, symbol: &str) -> Option<Color> {
+        self.styles
+            .theme(&self.selected)
+            .and_then(|p| p.color(fg, symbol))
+    }
     /// Resolve semantic colors only inside the requested rectangle.
     pub fn apply(&self, buffer: &mut Buffer, area: Rect) {
         let r = buffer.area.intersection(area);
@@ -157,6 +167,15 @@ impl crate::Plugins {
         }
     }
     pub fn apply_cells(&self, cells: &mut [ratatui::buffer::Cell]) {
+        self.apply_cells_with(cells, |_| None)
+    }
+    /// Resolve application-owned foreground slots in the same pass. Returning
+    /// None delegates to the regular theme. Graphics always bypass this hook.
+    pub fn apply_cells_with(
+        &self,
+        cells: &mut [ratatui::buffer::Cell],
+        extra: impl Fn(Color) -> Option<Color>,
+    ) {
         let theme = self.selected.as_str();
         let plugins = &self.styles;
         let plugin = plugins.theme(theme);
@@ -177,7 +196,9 @@ impl crate::Plugins {
             if cell.bg == Color::Reset || theme == "plain" {
                 cell.bg = background;
             }
-            cell.fg = if let Color::Indexed(index @ ICON_BASE..) = cell.fg
+            cell.fg = if let Some(color) = extra(cell.fg) {
+                color
+            } else if let Color::Indexed(index @ ICON_BASE..) = cell.fg
                 && let Some(&color) = ICON_RGB.get(usize::from(index - ICON_BASE))
                 && theme != "plain"
             {

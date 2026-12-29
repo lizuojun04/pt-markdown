@@ -67,6 +67,11 @@ impl Renderer {
         }
     }
 
+    pub fn with_mode(mut self, mode: Mode) -> Self {
+        self.mode = mode;
+        self
+    }
+
     pub fn with_cell_size(mut self, cell: CellSize) -> Self {
         self.cell = cell;
         self
@@ -91,6 +96,23 @@ impl Renderer {
     }
     pub fn plugins(&self) -> &Plugins {
         &self.plugins
+    }
+
+    /// One-shot, text-only rendering for non-interactive menus and descriptions.
+    /// Uses the same plugins but never creates image requests or placements.
+    pub fn render_text(&self, source: &str, width: usize, base: &str) -> Lines {
+        markdown::markdown_body(
+            &markdown::clean_markdown(source),
+            width.max(1),
+            base,
+            None,
+            self,
+            &mut markdown::CodeCache::default(),
+        )
+    }
+
+    pub fn code_block(&self, source: &str, language: &str, width: usize) -> Lines {
+        markdown::code_block(source, language, width.max(1), self)
     }
 
     /// Layout one standalone Markdown source, e.g. a message or a block.

@@ -129,6 +129,11 @@ impl Diagram {
         }
     }
 
+    /// Painted columns relative to the document, without frame borders.
+    pub fn columns_in_row(&self) -> std::ops::Range<usize> {
+        self.left..self.left + self.width
+    }
+
     /// Includes visible failure labels so previews can still address them.
     pub fn lines_in_row(&self) -> Option<std::ops::Range<usize>> {
         (self.height > 0 && !matches!(self.art, Some(Art::Source)))
@@ -262,7 +267,7 @@ impl Diagram {
 
 pub struct Layout<'a> {
     cache: Option<&'a mut Vec<Diagram>>,
-    width: usize,
+    pub(crate) width: usize,
     pub(crate) renderer: &'a Renderer,
     old: HashMap<(Kind, bool, Arc<str>), Reuse>,
     items: Vec<Diagram>,
