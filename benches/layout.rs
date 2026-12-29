@@ -1,4 +1,4 @@
-use pua_markdown::{Mode, Renderer};
+use pt_markdown::{Mode, Renderer};
 use ratatui::{Terminal, backend::TestBackend};
 use std::{
     hint::black_box,

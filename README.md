@@ -1,4 +1,4 @@
-# pua-markdown
+# pt-markdown
 
 一个可独立使用的 Rust 终端 Markdown 库。Rust 1.89，Ratatui 0.29，AGPL-3.0-only。
 
@@ -11,18 +11,18 @@ cargo run --locked --release --example preview -- --blocks
 
 ## 接入
 
-同级项目在 Cargo.toml 添加以下依赖。应用可以自行固定 Git 版本。
+Cargo 包名为 `pt-markdown`，Rust 代码中使用 `pt_markdown`。同级项目可在 `Cargo.toml` 中添加以下依赖。
 
 ```toml
 [dependencies]
-pua-markdown = { path = "../pua-markdown" }
+pt-markdown = { path = "../pt-markdown" }
 ratatui = { version = "0.29", default-features = false }
 ```
 
 默认的 `terminal` 功能提供可选的终端探测和交互示例。将依赖设置为 `default-features = false` 后可使用自己的终端后端，直接传入 `Mode` 和 `CellSize`。排版本身不读取终端状态。
 
 ```rust
-use pua_markdown::{CellSize, Mode, Plugins, Renderer};
+use pt_markdown::{CellSize, Mode, Plugins, Renderer};
 
 let renderer = Renderer::new(Mode::Blocks)
     .with_cell_size(CellSize::new(10., 20.).unwrap())

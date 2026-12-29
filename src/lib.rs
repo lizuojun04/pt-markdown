@@ -3,7 +3,7 @@
 //! apply their [Update]s together on the rendering thread.
 //!
 //! ```
-//! use pua_markdown::{Kind, Mode, Renderer, Status};
+//! use pt_markdown::{Kind, Mode, Renderer, Status};
 //! let renderer = Renderer::new(Mode::Blocks);
 //! let mut page = renderer.render("# Notes\n\n", 60, "/workspace");
 //! page.append_batch(["At ", "$x=2$", " we stop."]);

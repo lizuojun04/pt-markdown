@@ -1,4 +1,4 @@
-use pua_markdown::{Plugins, Renderer};
+use pt_markdown::{Plugins, Renderer};
 #[test]
 fn matches_pua_and_ptv_cells() {
     use ratatui::{buffer::Buffer, prelude::*};

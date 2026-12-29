@@ -1,6 +1,6 @@
 use crossterm::event::{self, Event, KeyCode, KeyEventKind};
 use image::{ImageFormat, Rgb, RgbImage};
-use pua_markdown::{CellSize, Kind, Mode, Plugins, Renderer, graphics::Graphics};
+use pt_markdown::{CellSize, Kind, Mode, Plugins, Renderer, graphics::Graphics};
 use ratatui::{DefaultTerminal, prelude::*};
 use std::io::{self, Cursor, stdout};
 
@@ -73,7 +73,7 @@ fn run(terminal: &mut DefaultTerminal, graphics: &mut Graphics) -> io::Result<()
             top = top.min(doc.height().saturating_sub(body.height as usize));
             doc.paint(f, body, top, &mut placements);
             f.render_widget(
-                Line::from(format!("pua-markdown · {mode:?}   j/k scroll   q quit")).cyan(),
+                Line::from(format!("pt-markdown · {mode:?}   j/k scroll   q quit")).cyan(),
                 footer,
             );
         })?;

@@ -300,7 +300,7 @@ fn extended_charts_rasterize_or_keep_text_without_fonts() {
         ("sankey", "sankey-beta\n\nA,B,12\nB,C,10"),
     ] {
         let art = extended(src, true, &resolver, &|_, _| {}).unwrap_or_else(|| panic!("{name}"));
-        if std::env::var_os("PUA_MARKDOWN_TEST_SYSTEM_FONTS").is_some() {
+        if std::env::var_os("PT_MARKDOWN_TEST_SYSTEM_FONTS").is_some() {
             assert!(matches!(art, Output::Png(..)), "{name}");
         }
         assert!(

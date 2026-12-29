@@ -1,5 +1,6 @@
 [package]
-name = "pua-markdown"
+name = "pt-markdown"
+repository = "https://github.com/lizuojun04/pt-markdown"
 description = "Streaming terminal Markdown, media layout and Kitty graphics for Ratatui"
 version = "0.1.0"
 edition = "2024"

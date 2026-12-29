@@ -1,4 +1,4 @@
-use pua_markdown::{CellSize, Document, Kind, Mode, Plugins, Renderer};
+use pt_markdown::{CellSize, Document, Kind, Mode, Plugins, Renderer};
 use ratatui::{backend::TestBackend, prelude::*};
 use serde_json::json;
 
