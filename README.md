@@ -1,0 +1,99 @@
+# pua-markdown
+
+一个可独立使用的 Rust 终端 Markdown 库。Rust 1.89，Ratatui 0.29，AGPL-3.0-only。
+
+```sh
+cargo run --locked --release --example preview
+cargo run --locked --release --example preview -- --blocks
+```
+
+示例只使用内存中的文档和图片。用 `j`、`k` 滚动，`q` 退出。图标使用终端字体，Mermaid 使用运行环境的系统字体。缺少图表所需字形时优先回退到文字。数学排版使用 STIX Two Math。
+
+## 接入
+
+同级项目在 Cargo.toml 添加以下依赖。应用可以自行固定 Git 版本。
+
+```toml
+[dependencies]
+pua-markdown = { path = "../pua-markdown" }
+ratatui = { version = "0.29", default-features = false }
+```
+
+默认的 `terminal` 功能提供可选的终端探测和交互示例。将依赖设置为 `default-features = false` 后可使用自己的终端后端，直接传入 `Mode` 和 `CellSize`。排版本身不读取终端状态。
+
+```rust
+use pua_markdown::{CellSize, Mode, Plugins, Renderer};
+
+let renderer = Renderer::new(Mode::Blocks)
+    .with_cell_size(CellSize::new(10., 20.).unwrap())
+    .with_plugins(Plugins::theme("tide"))
+    .with_preview_key("m");
+let mut page = renderer.render("# 观察记录\n\n", 80, "/work");
+page.append_batch(["**温度** ", "$T=18$", " °C"]);
+let updates = page.pending(0..24)
+    .map(|job| job.render(&[])) // 这里仅有数学公式
+    .collect::<Vec<_>>();
+let pin = page.anchor(2);
+page.apply(updates);
+let top = page.locate(pin);
+assert!(top < page.height());
+```
+
+在应用中，把 `Request` 发到工作线程，将产出的 `Update` 按帧合并。完整绘制顺序见 [examples/preview.rs](examples/preview.rs)。该示例为便于阅读，同步生成固定样本。
+
+- `Renderer` 是可克隆的配置快照。每个文档可独立选择主题、图标、代码围栏扩展、单元格尺寸和预览提示文字。提示文字不绑定按键。
+- `Document` 保存一次排版的源码、行、代码片段和媒体位置。可按消息、文件或独立块划分文档。引用定义、脚注等跨段语法应放在同一文档。切换工作区、Host 或权限范围时创建新文档。
+- `replace`、`append_batch` 和批量 `apply` 各自至多排版一次。为保证后文定义能影响前文，变更时仍解析当前文档全文。未变化代码块复用高亮结果。滚动时只调用 `paint`，无需重新解析。用 `resize` 更新列数，用 `configure` 更新终端模式、字体尺寸、插件和列数。
+- `lines()` 返回带语义色的 Ratatui 行。直接使用 `paint` 会解析颜色并收集图片位置。自定义绘制可用 `Diagram::paint` 和 `Plugins::apply`，同一矩形只解析一次颜色。
+- 所有分屏共用一帧的 `Vec<Placement>`。绘制前清空向量，在 Ratatui 刷新后用同一份 `Graphics` 调用 `sync`。切换视图可 `hide`，退出前 `clear`。隐藏纹理按终端解码像素计算，默认预算 64 MiB，可用 `with_budget` 指定。可见纹理不强制淘汰。应用自己控制文档及原始文件缓存。
+
+## 媒体边界
+
+1. 用 `pending(top..end)` 按行获取任务，范围可自行加入前后预取。文档内同一图片的多个位置共享 ID，正文和表格也可复用。调用方用 ID 管理在途任务。外部文件内容变化时调用 `invalidate(id)`，旧请求的结果会失效。
+2. 路径、URL、访问权限、代理、网络下载、远程文件读取和视频解码均由应用处理。`base` 用于路径显示。渲染器不会打开 Markdown 中给出的文件和 URL，SVG 的外部图像引用也不会加载。
+3. 图片默认以 16∶9 占位，图形模式下限高 14 行。可用 `header` 读头，或用 `dimensions` 传入探测到的原始尺寸。传入 `render_measured` 的回调可提前提交测量。提交前用 `anchor` 记录阅读位置，提交后用 `locate` 跟随同一张图或表格行。这个锚点适用于同一份源码的媒体重排。
+4. 普通图片和 GIF 向 `render` 传入编码文件，视频传入已解码的首帧 PNG 或 JPEG。需要时用 `with_duration` 加上毫秒时长。公式、Mermaid 传空切片。获取失败调用 `failed`。应用决定是否重新加载。PNG、JPEG、GIF、WebP、BMP、ICO、SVG 均可作为图片输入。
+5. 全屏使用 `Diagram::viewer` 或 `Viewer::image`。应用自行决定按键、选中对象、播放时钟与解码方式。用 `Viewer::frame` 传递来自可信解码器的 PNG 帧，通过 `adjust` 缩放和平移，`canvas` 绘制。图形模式先放置新帧再删除旧帧。
+6. `Diagram::copy` 返回 `Payload`。原文件返回目标引用，应用解析后写入剪贴板。公式和图表可导出 PNG 或源码。复制动图或视频当前帧需提供当前 `Viewer`。字符模式复制静态图片画面时也应提供由原图构造的 `Viewer`。
+
+## 样式与协议
+
+支持标题、粗斜体、删除线、高亮、任务列表、嵌套引用、GitHub Alerts、脚注、常用 HTML、文件和网页链接、带语言图标的高亮代码、对齐表格、行内与独立公式、Mermaid。表格单元格可混排图片、视频封面、GIF 首帧和公式。
+
+`Plugins::theme` 提供 `terminal`、`tide`、`night`、`plain`。用 `Plugins::new(&manifests, "lab")` 注入声明式扩展。每个渲染器单独解析，无全局可变配置。模板使用 `$0` 表示整行，`$1` 至 `$9` 对应字段，`$$` 表示字面量美元符号。模板输出只能交给内置目标。
+
+```json
+[{
+  "id": "lab",
+  "theme": {"base":"tide","colors":{"h3":"#E08BA0","bold":"#74D6C1"}},
+  "icons": {"code":{"sensor":{"glyph":"◇","color":"#74D6C1"}}},
+  "markdown": {
+    "fences":{"measure":"render:measurements","graph":"mermaid","py":"code:python"},
+    "renderers":{"measurements":{"target":"table","split":"|","header":"Name\tValue","line":"$1\t$2"}}
+  }
+}]
+```
+
+| 模式 | 使用场景 |
+|---|---|
+| `Kitty` | Kitty 图形协议直连，含 SSH 透传 |
+| `Tmux` | Kitty 与 tmux，含 SSH 后启动的 tmux。tmux 3.3 及以上需启用 `allow-passthrough` |
+| `Blocks` | 无图形协议时使用彩色半块字符 |
+| `Mono` | 单色明暗字符。自动探测遇到非空 `NO_COLOR` 时使用 |
+
+## 验证
+
+```sh
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+cargo test --locked --no-default-features
+cargo bench --locked --bench layout
+rustup target add x86_64-unknown-linux-musl
+CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld \
+  cargo build --locked --release --target x86_64-unknown-linux-musl --example preview
+```
+
+[逐格测试](tests/parity.rs)使用从 PUA TUI 与 ptv 独立取得的共同结果，覆盖 4 种主题及 27、66、118 列，检查字符、前景色、背景色和字体修饰。媒体、视口、流式输入与插件另有测试。[性能测试](benches/layout.rs)使用内存后端，输出预热后耗时的中位数和第 95 百分位，绘制不含终端传输。
+
+代码图标数据来自 nvim-web-devicons。第三方授权文件见 [licenses](licenses/)。

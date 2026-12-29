@@ -1,0 +1,335 @@
+use image::{ImageFormat, RgbImage};
+use pua_markdown::{
+    CellSize, Document, Kind, Mode, Motion, Renderer, Request, Status, Update,
+    clipboard::{CopyAction, Payload},
+    graphics::Graphics,
+    preview::{Action, Viewer},
+};
+use ratatui::{Terminal, backend::TestBackend, layout::Rect};
+use std::io::Cursor;
+
+fn pixels(w: u32, h: u32, format: ImageFormat) -> Vec<u8> {
+    let mut buf = Cursor::new(Vec::new());
+    let img = RgbImage::from_fn(w, h, |x, y| image::Rgb([x as u8, y as u8, 175]));
+    image::DynamicImage::ImageRgb8(img)
+        .write_to(&mut buf, format)
+        .unwrap();
+    buf.into_inner()
+}
+fn row(doc: &Document, text: &str) -> usize {
+    doc.lines()
+        .iter()
+        .position(|line| line.to_string().contains(text))
+        .unwrap()
+}
+fn all(doc: &Document) -> Vec<Request> {
+    doc.pending(0..doc.height()).collect()
+}
+
+#[test]
+fn staged_picture_sizes_and_table_layout_survive_reflow() {
+    let data = pixels(90, 54, ImageFormat::Png);
+    for mode in [Mode::Kitty, Mode::Tmux, Mode::Blocks] {
+        let mut doc=Renderer::new(mode).with_preview_key("F1 m").render(
+            "before\n\n![](./sample.png)\n\nCaption\n\n|left|right|\n|-|-|\n|![](./sample.png)|![](v.gif)|\n|Target|next|\n\nEnd",96,"");
+        let ids = all(&doc);
+        assert_eq!(ids.len(), 2);
+        assert_eq!(doc.media().len(), 3);
+        assert!(doc.media()[1].in_table());
+        assert_eq!(doc.media()[0].id(), doc.media()[1].id());
+        let anchor = doc.anchor(row(&doc, "Target"));
+        let initial = row(&doc, "Caption");
+        assert!(initial > 7);
+        let measures = ids.iter().map(|r| r.header(Cursor::new(&data)).unwrap());
+        assert!(doc.apply(measures));
+        let y = row(&doc, "Caption");
+        assert!(initial > y || mode == Mode::Blocks);
+        assert_eq!(doc.locate(anchor), row(&doc, "Target"));
+        let height = doc.height();
+        assert!(doc.apply(ids.iter().map(|r| r.render(&data))));
+        assert_eq!((row(&doc, "Caption"), doc.height()), (y, height));
+        assert_eq!(doc.locate(anchor), row(&doc, "Target"));
+        assert!(all(&doc).is_empty());
+        assert!(!doc.apply([ids[0].failed(), ids[1].dimensions(30, 30).unwrap()]));
+        assert!(doc.media().iter().all(|m| m.status() == Status::Ready));
+        let mut terminal = Terminal::new(TestBackend::new(98, height as u16 + 2)).unwrap();
+        let mut placements = vec![];
+        terminal
+            .draw(|f| doc.paint(f, Rect::new(1, 1, 96, height as u16), 0, &mut placements))
+            .unwrap();
+        if mode == Mode::Blocks {
+            assert!(placements.is_empty());
+            assert!(
+                terminal
+                    .backend()
+                    .buffer()
+                    .content
+                    .iter()
+                    .any(|c| c.symbol() == "▀")
+            );
+        } else {
+            assert_eq!(placements.len(), 3);
+            let mut state = Graphics::default();
+            let mut out = vec![];
+            let viewport = terminal.backend().buffer().area;
+            state.sync(&mut out, viewport, &placements).unwrap();
+            let text = String::from_utf8(out).unwrap();
+            assert_eq!(text.contains("\x1bPtmux;"), mode == Mode::Tmux);
+            assert_eq!(text.matches("a=p,").count(), 3);
+            let mut again = vec![];
+            state.sync(&mut again, viewport, &placements).unwrap();
+            assert!(again.is_empty());
+        }
+    }
+}
+
+#[test]
+fn scoped_generation_and_visible_requests() {
+    fn transferable<T: Send + Sync>() {}
+    transferable::<Renderer>();
+    transferable::<Request>();
+    transferable::<Update>();
+    transferable::<Document>();
+    let renderer = Renderer::new(Mode::Kitty);
+    let mut a = renderer.render("![](local.png)\n\n![](remote.png)", 92, "/first");
+    let mut b = renderer.render("![](local.png)", 92, "/second");
+    assert!(a.pending(1..2).count() == 1);
+    let req = all(&a)[0].clone();
+    assert!(!b.apply([req.failed()]));
+    let old = req.render(&pixels(20, 40, ImageFormat::Png));
+    assert!(a.invalidate(req.id()));
+    assert!(!a.apply([old]));
+    let new_id = a.media()[0].id();
+    assert_ne!(req.id(), new_id);
+    a.append("\n\nMore");
+    a.resize(45);
+    assert_eq!(new_id, a.media()[0].id());
+    a.replace("just text");
+    assert!(a.media().is_empty());
+    assert!(a.pending(0..2).next().is_none());
+}
+
+#[test]
+fn media_copy_distinguishes_reference_source_frame_and_video_poster() {
+    let img = pixels(64, 48, ImageFormat::Png);
+    let gif = pixels(64, 48, ImageFormat::Gif);
+    let renderer = Renderer::new(Mode::Kitty);
+    let mut doc = renderer.render(
+        "![](a.png)\n\n![](b.GIF?rev=1)\n\n![](clip.webm)",
+        70,
+        "/dir",
+    );
+    let jobs = all(&doc);
+    assert_eq!(jobs.len(), 3);
+    let frame = Viewer::frame(&img, Mode::Kitty, None).unwrap();
+    doc.apply(jobs.iter().map(|r| {
+        r.render(if r.motion() == Some(Motion::Gif) {
+            &gif
+        } else {
+            &img
+        })
+        .with_duration(65123)
+    }));
+    for (d, kind) in doc
+        .media()
+        .iter()
+        .zip([None, Some(Motion::Gif), Some(Motion::Video)])
+    {
+        assert_eq!(d.status(), Status::Ready);
+        assert_eq!(
+            d.copy(CopyAction::Source, None).unwrap(),
+            Payload::Text(d.source())
+        );
+        assert_eq!(
+            d.copy(CopyAction::Original, None).unwrap(),
+            Payload::Original {
+                target: d.source(),
+                motion: kind
+            }
+        );
+        assert_eq!(
+            d.copy(CopyAction::Frame, Some(&frame)).unwrap(),
+            Payload::Png(img.clone())
+        );
+        assert_eq!(d.copy(CopyAction::Frame, None).is_err(), kind.is_some());
+    }
+    assert!(doc.lines().iter().any(|l| l.to_string().contains("01:05")));
+    assert_ne!(doc.media()[2].viewer().unwrap().png().unwrap(), img);
+}
+
+#[test]
+fn simultaneous_formula_and_mermaid_can_export_png_and_source() {
+    let mut doc = Renderer::new(Mode::Kitty).render(
+        "When $x=2$:\n\n$$y=x^2$$\n\n$$z=y+1$$\n\n~~~mermaid\nflowchart LR\n A --> B\n~~~",
+        86,
+        "",
+    );
+    let jobs = all(&doc);
+    assert_eq!(
+        jobs.iter().map(Request::kind).collect::<Vec<_>>(),
+        vec![Kind::Inline, Kind::Display, Kind::Display, Kind::Mermaid]
+    );
+    let (tx, rx) = std::sync::mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        for job in jobs {
+            let done = job.render_measured(&[], |u| tx.send(u).unwrap());
+            tx.send(done).unwrap();
+        }
+    });
+    assert!(doc.apply(rx));
+    worker.join().unwrap();
+    for item in doc.media() {
+        let Payload::Png(bytes) = item.copy(CopyAction::Original, None).unwrap() else {
+            panic!()
+        };
+        assert!(bytes.starts_with(b"\x89PNG"));
+        assert_eq!(
+            item.copy(CopyAction::Source, None).unwrap(),
+            Payload::Text(item.source())
+        );
+    }
+    assert_eq!(
+        doc.lines()
+            .iter()
+            .filter(|l| l.to_string().contains('╭'))
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn duplicate_local_and_web_pictures_collapse_and_recover() {
+    let bytes = pixels(16, 16, ImageFormat::Png);
+    let mut d =
+        Renderer::new(Mode::Kitty).render("[file](pic.png): ![](https://a.test/pic.png)", 90, "");
+    let jobs = all(&d);
+    assert_eq!(jobs.len(), 2);
+    d.apply(jobs.iter().map(|r| r.render(&bytes)));
+    assert!(d.media()[0].lines_in_row().is_some());
+    assert!(d.media()[1].lines_in_row().is_none());
+    d.invalidate(jobs[0].id());
+    assert!(d.apply([all(&d)[0].failed()]));
+    assert!(d.media()[1].lines_in_row().is_some());
+}
+
+#[test]
+fn viewer_pan_uses_the_visible_crop_in_subwindows() {
+    let bytes = pixels(300, 200, ImageFormat::Png);
+    for mode in [Mode::Kitty, Mode::Blocks, Mode::Tmux] {
+        let mut view = Viewer::image(&bytes, mode).unwrap();
+        let mut term = Terminal::new(TestBackend::new(28, 16)).unwrap();
+        let mut draw = |view: &mut Viewer| {
+            term.draw(|f| {
+                view.canvas(f, Rect::new(3, 2, 18, 6), CellSize::default(), &mut vec![]);
+            })
+            .unwrap();
+            image::load_from_memory(&view.png().unwrap())
+                .unwrap()
+                .into_rgb8()
+        };
+        view.adjust(Action::Actual);
+        let old = draw(&mut view);
+        assert_eq!(old.dimensions(), (144, 96));
+        view.adjust(Action::Right);
+        let new = draw(&mut view);
+        assert!(new.get_pixel(0, 0).0[0] > old.get_pixel(0, 0).0[0]);
+        view.adjust(Action::Fit);
+        assert_eq!(draw(&mut view).dimensions(), (300, 200));
+    }
+}
+
+#[test]
+fn table_with_mixed_media_aligns_and_schedules_the_visible_rows_only() {
+    let input = "| Frame | Movie | Calculation |\n|---|---|---|\n| ![](a.gif) | ![](b.mp4) | $x$ and $$y=2$$ |\n| ![](a.gif) | ![](a.jpg) | $y$ |\n\nAfter";
+    let gif = pixels(42, 110, ImageFormat::Gif);
+    let png = pixels(190, 52, ImageFormat::Png);
+    for mode in [Mode::Blocks, Mode::Kitty, Mode::Tmux] {
+        let mut doc = Renderer::new(mode).render(input, 86, "");
+        let anchor = doc.anchor(row(&doc, "After"));
+        let jobs = all(&doc);
+        assert_eq!(jobs.len(), 6);
+        assert_eq!(doc.media().len(), 7);
+        assert!(doc.media().iter().all(|m| m.in_table()));
+        assert!(
+            doc.apply(jobs.iter().map(|r| r.render(match (r.kind(), r.motion()) {
+                (_, Some(Motion::Gif)) => &gif,
+                (Kind::Picture, _) => &png,
+                _ => &[],
+            })))
+        );
+        assert!(doc.media().iter().all(|d| d.status() == Status::Ready));
+        assert!(all(&doc).is_empty());
+        assert_eq!(doc.locate(anchor), row(&doc, "After"));
+        for width in [86, 36, 120] {
+            doc.resize(width);
+            for y in 0..doc.height() {
+                let expected = doc
+                    .media()
+                    .iter()
+                    .filter(|m| m.lines_in_row().is_some_and(|rows| rows.contains(&y)))
+                    .map(|m| m.id())
+                    .collect::<std::collections::HashSet<_>>();
+                assert_eq!(
+                    doc.visible(y..y + 1)
+                        .map(|m| m.id())
+                        .collect::<std::collections::HashSet<_>>(),
+                    expected
+                );
+            }
+            assert_eq!(doc.visible(1..1).count(), 0);
+            let mut term = Terminal::new(TestBackend::new(width, doc.height() as u16)).unwrap();
+            let mut places = vec![];
+            term.draw(|f| doc.paint(f, f.area(), 0, &mut places))
+                .unwrap();
+            assert_eq!(places.len(), if mode == Mode::Blocks { 0 } else { 7 });
+        }
+    }
+}
+
+#[test]
+fn measurements_retain_original_pixels_and_restore_reference_after_a_failure() {
+    let source = "![](a.png)\n\n![](b.png)\n\n![](a.png)";
+    let mut doc = Renderer::new(Mode::Kitty).render(source, 70, "");
+    let requests = all(&doc);
+    let data = pixels(153, 76, ImageFormat::Png);
+    let size = requests[0].header(Cursor::new(&data)).unwrap();
+    assert!(doc.apply([size.clone()]));
+    assert!(!doc.apply([size]));
+    assert!(doc.apply([requests[1].render(b"invalid"), requests[0].render(&data)]));
+    assert!(matches!(doc.media()[1].status(), Status::Failed(_)));
+    assert_eq!(doc.media()[2].viewer().unwrap().png().unwrap(), data);
+    assert!(doc.invalidate(requests[1].id()));
+    let pending = all(&doc);
+    assert_eq!(pending.len(), 1);
+    assert_ne!(pending[0].id(), requests[1].id());
+    assert!(doc.apply([pending[0].render(&data)]));
+    assert!(doc.media().iter().all(|m| m.status() == Status::Ready));
+}
+
+#[test]
+fn monochrome_keeps_image_detail_without_color_or_kitty_anchors() {
+    let png = pixels(240, 140, ImageFormat::Png);
+    let mut doc = Renderer::new(Mode::Mono).render("![](a.png)", 72, "");
+    let request = all(&doc).pop().unwrap();
+    assert!(doc.apply([request.render(&png)]));
+    let mut viewer = Viewer::image(&png, Mode::Mono).unwrap();
+    let mut term = Terminal::new(TestBackend::new(72, 24)).unwrap();
+    for preview in [true, false] {
+        let mut places = vec![];
+        term.draw(|f| {
+            if preview {
+                viewer.canvas(f, f.area(), CellSize::default(), &mut places);
+            } else {
+                doc.paint(f, f.area(), 0, &mut places);
+            }
+        })
+        .unwrap();
+        let cells = &term.backend().buffer().content;
+        assert!(places.is_empty());
+        assert!(cells.iter().all(|c| c.fg == ratatui::style::Color::Reset
+            && c.bg == ratatui::style::Color::Reset
+            && c.symbol() != "▀"));
+        assert!(cells.iter().any(|c| c.symbol() == "="));
+        assert!(cells.iter().any(|c| c.symbol() == ":"));
+    }
+}
