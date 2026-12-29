@@ -29,7 +29,7 @@ pub struct Document {
     width: u16,
     lines: Lines,
     media: Vec<Diagram>,
-    index: MediaIndex,
+    index: Option<Box<MediaIndex>>,
     rules: Vec<usize>,
     code: markdown::CodeCache,
 }
@@ -43,7 +43,7 @@ impl Document {
             base,
             lines: vec![],
             media: vec![],
-            index: MediaIndex::default(),
+            index: None,
             rules: vec![],
             code: markdown::CodeCache::default(),
         };
@@ -72,9 +72,21 @@ impl Document {
             &self.renderer,
             &mut self.code,
         );
-        self.index.rebuild(&self.media);
+        if self.media.is_empty() {
+            self.index = None;
+        } else {
+            self.index.get_or_insert_default().rebuild(&self.media);
+        }
         self.rules.clear();
         self.rules.extend(markdown::table_rules(&self.lines));
+    }
+
+    /// Compact retained lines when loading history. Do not run per token.
+    pub fn shrink_to_fit(&mut self) {
+        self.lines.shrink_to_fit();
+        for line in &mut self.lines {
+            line.spans.shrink_to_fit();
+        }
     }
 
     pub fn source(&self) -> &str {
@@ -163,6 +175,7 @@ impl Document {
     /// Resolve an in-flight request without scanning the document.
     pub fn request(&self, id: MediaId) -> Option<Request> {
         self.index
+            .as_ref()?
             .occurrences(id)
             .next()
             .map(|i| self.media[i].request())
@@ -170,7 +183,10 @@ impl Document {
 
     /// Visible occurrences in row order, including multiple placements of one asset.
     pub fn visible(&self, rows: Range<usize>) -> impl Iterator<Item = &Diagram> + '_ {
-        self.index.intersect(rows).map(|i| &self.media[i])
+        self.index
+            .iter()
+            .flat_map(move |index| index.intersect(rows.clone()))
+            .map(|i| &self.media[i])
     }
 
     /// Pending requests intersecting a prefetch window. Applications control
@@ -184,9 +200,12 @@ impl Document {
     /// Apply a batch in order and reflow once. Stale generations and duplicate
     /// completions are ignored. Returns whether the view changed.
     pub fn apply(&mut self, updates: impl IntoIterator<Item = Update>) -> bool {
+        let Some(index) = &self.index else {
+            return false;
+        };
         let mut changed = false;
         for update in updates {
-            for i in self.index.occurrences(update.id()) {
+            for i in index.occurrences(update.id()) {
                 changed |= self.media[i].apply(&update);
             }
         }
@@ -198,7 +217,8 @@ impl Document {
     /// Drop cached offscreen artwork while retaining geometry and generation.
     /// The caller can restore a hit with apply or request it on next visibility.
     pub fn release(&mut self, id: MediaId) {
-        for i in self.index.occurrences(id) {
+        let Some(index) = &self.index else { return };
+        for i in index.occurrences(id) {
             self.media[i].release();
         }
     }
@@ -208,10 +228,13 @@ impl Document {
         self.invalidate_many([id])
     }
     pub fn invalidate_many(&mut self, ids: impl IntoIterator<Item = MediaId>) -> bool {
+        let Some(index) = &self.index else {
+            return false;
+        };
         let mut changed = false;
         for id in ids {
             let mut replacement = None;
-            for i in self.index.occurrences(id) {
+            for i in index.occurrences(id) {
                 if self.media[i].id() == id {
                     self.media[i].reset(*replacement.get_or_insert_with(MediaId::new));
                     changed = true;
@@ -225,15 +248,12 @@ impl Document {
     }
 
     pub fn anchor(&self, row: usize) -> Anchor {
-        let band = self
-            .index
-            .bands
-            .partition_point(|&(start, _, _)| start < row)
-            .checked_sub(1)
-            .map(|i| {
-                let (_, end, index) = self.index.bands[i];
-                (Pin::Band(index), end)
-            });
+        let band = self.index.as_ref().and_then(|index| {
+            let bands = &index.bands;
+            let pos = bands.partition_point(|&(start, _, _)| start < row);
+            let (_, end, item) = bands[pos.checked_sub(1)?];
+            Some((Pin::Band(item), end))
+        });
         let rule = self
             .rules
             .partition_point(|&y| y <= row)

@@ -477,3 +477,24 @@ fn shrinking_a_picture_keeps_a_reader_inside_the_picture() {
         doc.locate(anchor)
     );
 }
+
+#[test]
+fn compact_history_can_gain_and_lose_media_during_revisions() {
+    let source = "## Header\n\n**text** and \x60code\x60\n\n- item\n- second";
+    let renderer = Renderer::new(Mode::Kitty);
+    let mut doc = renderer.render(source, 80, "");
+    doc.shrink_to_fit();
+    assert_eq!(doc.lines(), renderer.render(source, 80, "").lines());
+    assert_eq!(doc.visible(0..doc.height()).count(), 0);
+    doc.append("\n\n![](file.png)");
+    let job = all(&doc).pop().unwrap();
+    doc.shrink_to_fit();
+    assert!(doc.request(job.id()).is_some());
+    doc.replace(source);
+    assert!(doc.request(job.id()).is_none());
+    assert!(!doc.apply([job.failed("[Image not found]")]));
+    assert!(!doc.invalidate(job.id()));
+    doc.release(job.id());
+    doc.append("\n\n![](file.png)");
+    assert_ne!(all(&doc)[0].id(), job.id());
+}
