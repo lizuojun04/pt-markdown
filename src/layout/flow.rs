@@ -110,6 +110,9 @@ pub(super) fn blocks<'a>(
     let mut style = Style::default();
     let mut styles = vec![];
     let mut links = Vec::new();
+    let mut note = None;
+    let mut heading = None;
+    let mut title = None::<String>;
     let mut lists = lists::Lists::default();
     let mut fence = None;
     let mut body = String::new();
@@ -156,6 +159,11 @@ pub(super) fn blocks<'a>(
             for picture in layout.pictures(&mut pictures) {
                 push_block(&mut out, [picture]);
             }
+        }
+        if let Some(label) = &mut title
+            && let Event::Text(t) | Event::Code(t) | Event::InlineMath(t) = &e
+        {
+            label.push_str(t);
         }
         match e {
             Event::Start(Tag::HtmlBlock) => {
@@ -217,12 +225,19 @@ pub(super) fn blocks<'a>(
                 let table = table::tables(&[std::mem::take(&mut rows)], width, &alignment, layout);
                 push_block(&mut out, table);
             }
-            Event::Start(Tag::Heading { level, .. }) => {
+            Event::Start(Tag::Heading { level, id, .. }) => {
+                heading = id.map(|v| v.into_string());
+                title = Some(String::new());
                 lists.flush(&mut out, &mut line, width);
                 line.push_span(format!("{} ", "#".repeat(level as usize)).fg(theme::OVERLAY1));
                 style = markup::heading(level);
             }
             Event::End(TagEnd::Heading(_)) => {
+                let title = title.take().unwrap_or_default();
+                snippets.embed.marks.push((
+                    crate::embed::Mark::Heading(heading.take(), title),
+                    out.len(),
+                ));
                 lists.flush(&mut out, &mut line, width);
                 gap(&mut out);
                 style = Style::default();
@@ -300,6 +315,8 @@ pub(super) fn blocks<'a>(
                         }
                     }
                 }
+                let from = start.min(line.spans.len());
+                snippets.embed.links.tag(&mut line.spans[from..], &dest);
                 style = styles.pop().unwrap_or_default();
             }
             Event::Start(Tag::List(n)) => {
@@ -319,10 +336,40 @@ pub(super) fn blocks<'a>(
             Event::Start(Tag::FootnoteDefinition(name)) => {
                 lists.flush(&mut out, &mut line, width);
                 gap(&mut out);
+                snippets.embed.anchor(&format!("fn-{name}"), out.len());
+                note = layout.renderer.backlinks.then(|| format!("#fnref-{name}"));
                 line.push_span(format!("[{name}] ").fg(theme::SKY).bold());
             }
-            Event::End(TagEnd::FootnoteDefinition) => lists.flush(&mut out, &mut line, width),
-            Event::FootnoteReference(name) => line.push_span(format!("[{name}]").fg(theme::SKY)),
+            Event::End(TagEnd::FootnoteDefinition) => {
+                if let Some(back) = note.take() {
+                    while out.last().is_some_and(|l| l.spans.is_empty()) {
+                        out.pop();
+                    }
+                    let tail = if line.spans.is_empty() {
+                        out.last_mut().unwrap_or(&mut line)
+                    } else {
+                        &mut line
+                    };
+                    tail.push_span(" ");
+                    let mut arrow = "↩".fg(theme::SKY);
+                    snippets
+                        .embed
+                        .links
+                        .tag(std::slice::from_mut(&mut arrow), &back);
+                    tail.push_span(arrow);
+                }
+                lists.flush(&mut out, &mut line, width);
+                gap(&mut out);
+            }
+            Event::FootnoteReference(name) => {
+                let mut mark = format!("[{name}]").fg(theme::SKY);
+                snippets
+                    .embed
+                    .links
+                    .tag(std::slice::from_mut(&mut mark), &format!("#fn-{name}"));
+                snippets.embed.anchor(&format!("fnref-{name}"), out.len());
+                line.push_span(mark);
+            }
             Event::Start(Tag::BlockQuote(_)) => {
                 lists.flush(&mut out, &mut line, width);
                 gap(&mut out);
@@ -407,6 +454,7 @@ pub(super) fn blocks<'a>(
             } else {
                 "[ ] ".dark_gray()
             }),
+            Event::SoftBreak | Event::HardBreak if !links.is_empty() => line.push_span(" "),
             Event::SoftBreak | Event::HardBreak | Event::End(TagEnd::Item) => {
                 lists.flush(&mut out, &mut line, width)
             }

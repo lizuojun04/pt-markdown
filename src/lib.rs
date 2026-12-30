@@ -30,6 +30,7 @@ pub use format::{Adapter, Content, Format};
 pub use pt_markdown as markdown;
 pub mod graphics;
 pub mod layout;
+pub mod navigation;
 pub mod plugins;
 pub mod preview;
 pub mod sheet;
@@ -53,6 +54,7 @@ pub struct Renderer {
     cell: CellSize,
     plugins: Arc<Plugins>,
     key: Arc<str>,
+    backlinks: bool,
 }
 
 impl Default for Renderer {
@@ -71,6 +73,7 @@ impl Renderer {
             cell: CellSize::default(),
             plugins: BUILTINS.clone(),
             key: "".into(),
+            backlinks: false,
         }
     }
 
@@ -92,6 +95,12 @@ impl Renderer {
     /// Display-only label, such as "m" or "F1 m". No key handling is installed.
     pub fn with_preview_key(mut self, key: &str) -> Self {
         self.key = layout::clean(key).replace('\n', " ").into();
+        self
+    }
+
+    /// Append a visible return link to each footnote definition.
+    pub fn with_footnote_returns(mut self) -> Self {
+        self.backlinks = true;
         self
     }
 

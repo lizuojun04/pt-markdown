@@ -53,6 +53,24 @@ fn main() {
         doc.resize(w);
         doc.height()
     });
+    for n in [100, 10_000] {
+        let source = (0..n)
+            .map(|i| format!("## Entry {i}\n\n[Next](#entry-{i})\n\n"))
+            .collect::<String>();
+        let index = pt_render::markdown::Index::new(&source);
+        let build = || pt_render::navigation::Catalog::markdown(&source, &index);
+        measure(&format!("build catalog from {n} parsed headings"), build);
+        let catalog = build();
+        let key = format!("entry-{}", n - 1);
+        measure(&format!("find last of {n} headings"), || {
+            catalog.find(black_box(&key))
+        });
+        let page = renderer.render(source, 118, "");
+        let top = page.height() / 2;
+        measure(&format!("32 visible rows, {n} links"), || {
+            page.links(black_box(top..top + 32))
+        });
+    }
     let chunks = ["the "; 32];
     measure("stream 32 deltas separately", || {
         let mut doc = renderer.render(text, 118, "/lab");

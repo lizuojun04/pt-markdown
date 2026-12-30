@@ -330,6 +330,7 @@ pub(crate) fn body(
     };
     let mut lines = layout.finish(lines, width, &mut code.embed.marks);
     code.embed.finish(lines.len());
+    code.embed.links.finish(&mut lines);
     code.finish(&mut lines);
     let snippets = &mut code.snippets;
     if let Some(diagrams) = diagrams {

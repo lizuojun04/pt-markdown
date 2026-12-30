@@ -97,6 +97,13 @@ impl Document {
             .map(String::as_str)
     }
 
+    pub fn links(&self, rows: std::ops::Range<usize>) -> &[crate::navigation::Link] {
+        self.code.embed.links.in_rows(rows)
+    }
+    pub fn heading_row(&self, index: usize) -> Option<usize> {
+        self.code.embed.headings.get(index).copied()
+    }
+
     /// Resolve a fragment to the current row of its enclosing block after reflow.
     pub fn fragment(&self, name: &str) -> Option<usize> {
         let name = name.strip_prefix('#').unwrap_or(name);
@@ -106,12 +113,11 @@ impl Document {
         let name = percent_encoding::percent_decode_str(name)
             .decode_utf8()
             .ok()?;
-        self.code
-            .embed
-            .anchors
-            .iter()
-            .find(|(key, _)| *key == name)
-            .map(|(_, row)| (*row).min(self.height().saturating_sub(1)))
+        self.anchor_row(&name)
+            .map(|row| row.min(self.height().saturating_sub(1)))
+    }
+    pub fn anchor_row(&self, name: &str) -> Option<usize> {
+        self.code.embed.anchors.get(name).copied()
     }
 
     fn reparse(&mut self) {
@@ -288,6 +294,7 @@ impl Document {
             });
         } else if width == self.width
             && renderer.key == self.renderer.key
+            && renderer.backlinks == self.renderer.backlinks
             && std::sync::Arc::ptr_eq(&renderer.plugins, &self.renderer.plugins)
         {
             return;

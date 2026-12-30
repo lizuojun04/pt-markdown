@@ -216,12 +216,15 @@ pub(crate) struct Cache {
     pub items: Vec<Embed>,
     cursor: usize,
     pub marks: Vec<(Mark, usize)>,
-    pub anchors: Vec<(String, usize)>,
+    pub anchors: std::collections::HashMap<String, usize>,
+    pub headings: Vec<usize>,
+    pub links: crate::navigation::Links,
 }
 pub(crate) enum Mark {
     Start(usize),
     End(usize),
     Anchor(String),
+    Heading(Option<String>, String),
 }
 
 impl Cache {
@@ -229,6 +232,7 @@ impl Cache {
         self.cursor = 0;
         self.marks.clear();
         self.anchors.clear();
+        self.headings.clear();
     }
     pub fn push(
         &mut self,
@@ -271,12 +275,21 @@ impl Cache {
     }
     pub fn finish(&mut self, height: usize) {
         self.items.truncate(self.cursor);
+        let mut slugs = crate::navigation::Slugs::default();
         for (mark, row) in self.marks.drain(..) {
             let row = row.min(height);
             match mark {
                 Mark::Start(i) => self.items[i].lines.start = row,
                 Mark::End(i) => self.items[i].lines.end = row,
-                Mark::Anchor(id) => self.anchors.push((id, row)),
+                Mark::Heading(id, title) => {
+                    self.headings.push(row);
+                    self.anchors
+                        .entry(id.unwrap_or_else(|| slugs.next(&title)))
+                        .or_insert(row);
+                }
+                Mark::Anchor(id) => {
+                    self.anchors.entry(id).or_insert(row);
+                }
             }
         }
     }

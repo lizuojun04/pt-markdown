@@ -38,6 +38,16 @@ assert_eq!(page.lines()[0].to_string(), "## 湖岸");
 
 `Document::fragment` 将 HTML 的 `id` 或旧式 `a name` 定位到所属块，空锚点不占一行。重新排版后再查询即可得到新位置。`Document::diagnostic` 返回解析错误，视口同时保留原文。图形任务的状态由 `Diagram::status` 提供。
 
+## 锚点和链接
+
+按块读取 Markdown 时先用 `markdown::Index::new(text)` 切块，再调用 `navigation::Catalog::markdown(text, &index)` 建立全篇索引。独立 HTML 使用 `Catalog::html(text)`。索引包含标题、显式 ID、HTML 锚点和脚注的行号与字节偏移。修改文件时重建索引，窗口缩放只需重新排版可见块。
+
+- `entries()` 按源文顺序返回条目，`find(id)` 按已解码的标识符查找。Markdown 标题支持中文、重复标题后缀及 `{#custom}`。代码示例不创建文档锚点。
+- `block(raw, offset)` 为分块排版补全脚注编号，只处理解析器确认的脚注。用 `Renderer::with_footnote_returns()` 在定义后显示返回链接。
+- `row(index, offset, &layout)` 定位到块内的排版行。空锚点落在块末时，阅读器可继续找下一个有内容的块。整篇排版时可直接调用 `Document::fragment("#section")`。
+- `Document::links(start..end)` 按终端行查询可见链接片段，给出列、目标与本次排版中的链接编号。换行后的同一条链接共用编号。
+- `navigation::target` 区分 HTTP(S)、文件和本页链接，路径与片段各解码一次。`line_range` 解析 `L37` 或 `L37-L42`。应用负责文件访问、跳转历史和打开浏览器。
+
 ## Markdown 中的预览
 
 围栏首行只写语言名。正文和全屏视口独立排版，原文可供查看和复制。

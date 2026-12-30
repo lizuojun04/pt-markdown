@@ -88,7 +88,12 @@ fn file_target(url: &str, cwd: &str) -> Option<(String, String)> {
 pub(super) fn finish(line: &mut Line<'static>, start: usize, dest: &str, cwd: &str, picture: bool) {
     let spans = &line.spans[start.min(line.spans.len())..];
     let label: String = spans.iter().map(|s| s.content.as_ref()).collect();
-    if let Some((path, target)) = file_target(dest, cwd) {
+    if let Some(name) = dest.strip_prefix("#fn-")
+        && label == format!("[{name}]")
+    {
+        line.spans.truncate(start);
+        line.push_span(label.fg(theme::SKY));
+    } else if let Some((path, target)) = file_target(dest, cwd) {
         let name = path.rsplit('/').next().unwrap();
         let short = label == dest
             || label == path

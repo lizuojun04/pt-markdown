@@ -127,16 +127,8 @@ impl Page {
     }
 
     fn anchor(&mut self, el: ElementRef<'_>) {
-        if let Some(id) = el.attr("id").or_else(|| {
-            (el.value().name() == "a")
-                .then(|| el.attr("name"))
-                .flatten()
-        }) && !id.is_empty()
-        {
-            self.current.anchors.push(target(id));
-        }
+        self.current.anchors.extend(ids(el));
     }
-
     fn element(&mut self, el: ElementRef<'_>, depth: usize) -> Result<(), String> {
         if hidden(el) {
             return Ok(());
@@ -187,7 +179,7 @@ impl Page {
         let tag = match name {
             "h1" | "h2" | "h3" | "h4" | "h5" | "h6" if !self.cell => Some(Tag::Heading {
                 level: HeadingLevel::try_from((name.as_bytes()[1] - b'0') as usize).unwrap(),
-                id: None,
+                id: el.attr("id").map(|id| target(id).into()),
                 classes: vec![],
                 attrs: vec![],
             }),
@@ -394,3 +386,17 @@ impl Page {
         Ok(())
     }
 }
+
+fn ids(el: ElementRef<'_>) -> impl Iterator<Item = String> + '_ {
+    let id = el.attr("id");
+    id.into_iter()
+        .chain(
+            el.attr("name")
+                .filter(|&n| el.value().name() == "a" && Some(n) != id),
+        )
+        .map(target)
+        .filter(|id| !id.is_empty())
+}
+
+mod landmarks;
+pub use landmarks::{Landmark, landmarks};

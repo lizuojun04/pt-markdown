@@ -4,7 +4,7 @@ use pulldown_cmark::{Options, Parser};
 use std::{borrow::Cow, ops::Range};
 mod emphasis;
 mod index;
-pub use index::{Index, code_text, segments};
+pub use index::{Heading, Index, Note, code_text, segments};
 mod markup;
 mod math;
 pub use markup::{html_document, inline_html, prepare as prepare_inline};
@@ -14,6 +14,7 @@ pub fn options() -> Options {
         | Options::ENABLE_STRIKETHROUGH
         | Options::ENABLE_TASKLISTS
         | Options::ENABLE_GFM
+        | Options::ENABLE_HEADING_ATTRIBUTES
         | Options::ENABLE_FOOTNOTES
         | Options::ENABLE_MATH
 }

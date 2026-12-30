@@ -3,10 +3,26 @@ use crate::{html_document, options};
 use pulldown_cmark::{Event, Parser, Tag, TagEnd};
 use std::ops::Range;
 
+pub struct Heading {
+    pub level: usize,
+    pub title: String,
+    pub id: Option<String>,
+    pub offset: usize,
+}
+
+pub struct Note {
+    pub end: usize,
+    pub name: String,
+    pub offset: usize,
+    pub definition: bool,
+}
+
 #[derive(Default)]
 pub struct Index {
     pub blocks: Vec<Range<usize>>,
-    pub headings: Vec<(usize, String, usize)>,
+    pub headings: Vec<Heading>,
+    pub html: Vec<Range<usize>>,
+    pub notes: Vec<Note>,
     pub references: Vec<Range<usize>>,
 }
 
@@ -16,6 +32,7 @@ impl Index {
         for span in segments(input) {
             let src = &input[span.clone()];
             if html_document(src) {
+                index.html.push(span.clone());
                 index.blocks.push(span);
                 continue;
             }
@@ -34,8 +51,27 @@ impl Index {
                 }
                 match event {
                     Event::Start(tag) => {
-                        if let Tag::Heading { level, .. } = tag {
-                            head = Some((level as usize, String::new(), base + r.start))
+                        match tag {
+                            Tag::Heading { level, id, .. } => {
+                                head = Some(Heading {
+                                    level: level as usize,
+                                    title: String::new(),
+                                    id: id.map(|s| s.into_string()),
+                                    offset: base + r.start,
+                                })
+                            }
+                            Tag::HtmlBlock => index.html.push(base + r.start..base + r.end),
+                            Tag::FootnoteDefinition(name) => {
+                                if let Some(end) = src[r.start..r.end].find("]:") {
+                                    index.notes.push(Note {
+                                        name: name.into_string(),
+                                        offset: base + r.start,
+                                        end: base + r.start + end + 1,
+                                        definition: true,
+                                    })
+                                }
+                            }
+                            _ => (),
                         }
                         depth += 1;
                     }
@@ -48,9 +84,18 @@ impl Index {
                         }
                     }
                     Event::Text(t) | Event::Code(t) | Event::InlineMath(t) => {
-                        if let Some((_, title, _)) = &mut head {
-                            title.push_str(&t)
+                        if let Some(h) = &mut head {
+                            h.title.push_str(&t)
                         }
+                    }
+                    Event::FootnoteReference(name) => index.notes.push(Note {
+                        name: name.into_string(),
+                        offset: base + r.start,
+                        end: base + r.end,
+                        definition: false,
+                    }),
+                    Event::InlineHtml(t) if !t.starts_with("</") && !t.starts_with("<!") => {
+                        index.html.push(base + r.start..base + r.end)
                     }
                     _ => (),
                 }
