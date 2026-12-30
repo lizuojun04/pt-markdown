@@ -371,6 +371,38 @@ mod emphasis_tests {
     use ratatui::style::Modifier;
 
     #[test]
+    fn adjacent_strong_spans_keep_their_separator_unstyled() {
+        let literal = markdown(r"\** 和 `**` 后的 **甲**：**“乙”**", 100, "");
+        assert_eq!(literal[0].to_string(), "** 和 ** 后的 甲：“乙”");
+        for input in [
+            "**一句话理解**：**“实习生快速打草稿”——无损加速。**",
+            "**一句话理解**：**“教练坐副驾”**——模仿学习",
+            "**「甲」**：**乙**",
+            "**中文**：**「测试」**，**又一项**",
+            "**甲**:**（乙）**的说明",
+            "来自**「上海」**、**北京**的团队",
+            "从**“甲”**：**乙。**再到**“丙”**",
+            "请看**！**。",
+            "甲**！**乙**？**丙",
+            "中文**「重点」**正文",
+        ] {
+            let lines = markdown(input, 120, "");
+            assert_eq!(lines[0].to_string(), input.replace("**", ""), "{input}");
+            let bold: String = lines[0]
+                .spans
+                .iter()
+                .filter(|s| s.style.add_modifier.contains(Modifier::BOLD))
+                .map(|s| s.content.as_ref())
+                .collect();
+            assert_eq!(
+                bold,
+                input.split("**").skip(1).step_by(2).collect::<String>(),
+                "{input}"
+            );
+        }
+    }
+
+    #[test]
     fn punctuation_in_chinese_strong_text_does_not_expose_delimiters() {
         let src = "公司**舞肌科技（Wuji）**的前**算法**研究员，来自**「上海」**的团队。";
         let lines = markdown(src, 120, "");
