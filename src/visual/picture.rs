@@ -1,13 +1,13 @@
-use super::{Art, Diagram, Kind, Layout, Output, mermaid, size, theme};
-use crate::markdown;
+use super::{Art, Diagram, Kind, Layout, Output, size, svg, theme};
+use crate::layout;
 use image::{DynamicImage, ImageFormat, ImageReader, Limits};
 use ratatui::style::Stylize;
 use ratatui::text::Line;
 use std::io::Cursor;
 
-pub(super) fn blocks(img: &DynamicImage) -> markdown::Lines {
+pub(super) fn blocks(img: &DynamicImage) -> layout::Lines {
     let (w, h) = size::thumbnail(img.width(), img.height());
-    markdown::half_blocks(&img.thumbnail_exact(w, h).to_rgb8())
+    layout::half_blocks(&img.thumbnail_exact(w, h).to_rgb8())
 }
 
 pub(super) fn render(bytes: &[u8], graphics: bool, measured: &dyn Fn(u32, u32)) -> Option<Output> {
@@ -16,7 +16,7 @@ pub(super) fn render(bytes: &[u8], graphics: bool, measured: &dyn Fn(u32, u32)) 
         .ok()?;
     if reader.format().is_none() {
         let svg = std::str::from_utf8(bytes).ok()?;
-        let out = mermaid::raster_svg(svg, 0, &mermaid::fonts(), measured)?;
+        let out = svg::raster_svg(svg, 0, &svg::fonts(), measured)?;
         if graphics {
             return Some(out);
         }
@@ -96,7 +96,7 @@ pub(super) fn web(src: &str) -> bool {
 }
 
 impl Diagram {
-    pub(super) fn reserved(&self, cols: usize, height: usize) -> markdown::Lines {
+    pub(super) fn reserved(&self, cols: usize, height: usize) -> layout::Lines {
         let mut lines = vec![Line::default(); height];
         if self.art.is_none() {
             let msg = if cols >= 8 { "Loading…" } else { "…" };
@@ -106,7 +106,7 @@ impl Diagram {
         lines
     }
 
-    pub(super) fn character_picture(&self, cols: usize, height: usize) -> markdown::Lines {
+    pub(super) fn character_picture(&self, cols: usize, height: usize) -> layout::Lines {
         let Some(Art::Text(lines)) = &self.art else {
             return self.reserved(cols, height);
         };
@@ -128,7 +128,7 @@ impl Diagram {
 }
 
 impl Layout<'_> {
-    pub fn pictures(&mut self, pictures: &mut Vec<(String, bool)>) -> markdown::Lines {
+    pub fn pictures(&mut self, pictures: &mut Vec<(String, bool)>) -> layout::Lines {
         // A linked original followed by an embedded web preview is a pair.
         // Retain both if they differ, and let either stand in for a failed peer.
         let start = self.items.len();

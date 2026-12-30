@@ -1,4 +1,4 @@
-use pt_markdown::{CellSize, Document, Kind, Mode, Plugins, Renderer};
+use pt_render::{CellSize, Document, Kind, Mode, Plugins, Renderer};
 use ratatui::{backend::TestBackend, prelude::*};
 use serde_json::json;
 
@@ -139,10 +139,10 @@ fn host_semantic_colors_do_not_rewrite_graphics_or_other_cells() {
     );
     let mut buf = Buffer::empty(Rect::new(0, 0, 4, 1));
     let status = Color::Indexed(250);
-    buf.content[0].set_fg(pt_markdown::theme::H1);
+    buf.content[0].set_fg(pt_render::theme::H1);
     buf.content[1].set_fg(status);
     buf.content[2]
-        .set_symbol(pt_markdown::graphics::ANCHOR)
+        .set_symbol(pt_render::graphics::ANCHOR)
         .set_fg(status);
     buf.content[3]
         .set_symbol("▀")
@@ -151,7 +151,7 @@ fn host_semantic_colors_do_not_rewrite_graphics_or_other_cells() {
     assert_eq!(plugins.base_theme(), "night");
     plugins.apply_cells_with(&mut buf.content, |fg| {
         if fg == status {
-            plugins.color_override(pt_markdown::theme::GREEN, "")
+            plugins.color_override(pt_render::theme::GREEN, "")
         } else {
             None
         }

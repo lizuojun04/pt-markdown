@@ -1,0 +1,11 @@
+{
+  "station": "东岸",
+  "online": true,
+  "location": { "lat": 30.26, "lon": 120.14 },
+  "sensor": {
+    "unit": "lux",
+    "samples": [128, 155, 167],
+    "mean": 150
+  },
+  "warning": null
+}

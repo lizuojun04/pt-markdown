@@ -1,0 +1,11 @@
+[package]
+name = "pt-html"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+pt-document.workspace = true
+scraper = { version = "0.29", default-features = false }

@@ -26,6 +26,15 @@ pub(crate) fn code_block(src: &str, lang: &str, width: usize, renderer: &crate::
 }
 
 fn framed_code(body: Lines, lang: &str, width: usize, renderer: &crate::Renderer) -> Lines {
+    frame_body(body, lang, width, renderer, "")
+}
+fn frame_body(
+    body: Lines,
+    lang: &str,
+    width: usize,
+    renderer: &crate::Renderer,
+    hint: &str,
+) -> Lines {
     let label = if lang.is_empty() { "text" } else { lang };
     let key = label.to_ascii_lowercase();
     let (title, color) = if let Some((glyph, color)) = renderer.plugins.code_icon(&key) {
@@ -35,8 +44,15 @@ fn framed_code(body: Lines, lang: &str, width: usize, renderer: &crate::Renderer
         (format!("{glyph} {label}"), *color)
     };
     let content = body.iter().map(Line::width).max().unwrap_or(0);
-    let natural = (content + 4).max(title.width() + 6);
-    framed_block(body, &title, "", width.min(natural), theme::OVERLAY1, color)
+    let natural = (content + 4).max(title.width() + 6 + hint.width());
+    framed_block(
+        body,
+        &title,
+        hint,
+        width.min(natural),
+        theme::OVERLAY1,
+        color,
+    )
 }
 
 pub struct Snippet {
@@ -47,6 +63,7 @@ pub struct Snippet {
 #[derive(Default)]
 pub(crate) struct CodeCache {
     pub snippets: Vec<Snippet>,
+    pub embed: crate::embed::Cache,
     entries: Vec<Entry>,
     pub(super) unprefixed: bool,
 }
@@ -59,10 +76,15 @@ struct Entry {
     cursor: Option<Box<syntect::easy::HighlightLines<'static>>>,
     range: Range<usize>,
     frame: Lines,
+    streaming: bool,
 }
 
 impl Entry {
     fn update(&mut self, source: String, lang: &str, streaming: bool) {
+        if self.streaming != streaming {
+            self.frame.clear();
+            self.streaming = streaming;
+        }
         if self.lang == lang && self.raw.as_ref() == source {
             if !streaming {
                 self.cursor = None;
@@ -70,6 +92,13 @@ impl Entry {
             return;
         }
         self.frame.clear();
+        if lang.eq_ignore_ascii_case("toml") {
+            self.cursor = None;
+            self.highlighted = code(&clean(&source), lang);
+            self.lang = lang.into();
+            self.raw = source.into();
+            return;
+        }
         let mut start = 0;
         let mut cursor = if self.lang == lang
             && source.starts_with(self.raw.as_ref())
@@ -165,7 +194,13 @@ pub(super) fn frame(
     entry.update(source, lang, streaming);
     let mut lines = std::mem::take(&mut entry.frame);
     if !cache.unprefixed || lines.is_empty() {
-        lines = framed_code(entry.highlighted.clone(), lang, width, renderer);
+        lines = frame_body(
+            entry.highlighted.clone(),
+            lang,
+            width,
+            renderer,
+            &hint(renderer, lang, streaming),
+        );
     }
     if width < 7 {
         lines = lines
@@ -183,6 +218,41 @@ pub(super) fn frame(
         cache.snippets.push(Snippet {
             lines: 0..lines.len(),
             source: entry.raw.clone(),
+        });
+    }
+    lines
+}
+
+fn hint(renderer: &crate::Renderer, lang: &str, streaming: bool) -> String {
+    if !streaming && !renderer.key.is_empty() && crate::Format::from_fence(lang).is_some() {
+        format!(" · {} preview", renderer.key)
+    } else {
+        String::new()
+    }
+}
+
+pub(super) fn table(
+    id: usize,
+    cache: &mut CodeCache,
+    width: usize,
+    renderer: &crate::Renderer,
+) -> Lines {
+    let embed = &cache.embed.items[id];
+    let inner = if width >= 7 { width - 4 } else { width };
+    let body = embed.compact(inner);
+    let lang = embed.language();
+    let mut lines = frame_body(body, lang, width, renderer, &hint(renderer, lang, false));
+    let i = cache.snippets.len();
+    if let Some(first) = lines.first_mut() {
+        first.style.add_modifier.insert(Modifier::HIDDEN);
+        if i == cache.entries.len() {
+            cache.entries.push(Entry::default());
+        } else {
+            cache.entries[i] = Entry::default();
+        }
+        cache.snippets.push(Snippet {
+            source: embed.shared_source(),
+            lines: 0..lines.len(),
         });
     }
     lines

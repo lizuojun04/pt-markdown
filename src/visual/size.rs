@@ -1,4 +1,4 @@
-use super::{Art, CellSize, Diagram, Kind, Mode};
+use super::{Art, CellSize, Diagram, Mode};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Size {
     Pixels(u32, u32),
@@ -48,7 +48,7 @@ impl Diagram {
     }
 
     pub(super) fn character_size(&self, available: usize) -> Option<(usize, usize)> {
-        if self.kind != Kind::Picture {
+        if !self.kind.is_picture() {
             return None;
         }
         let (w, h) = match (&self.art, self.size) {

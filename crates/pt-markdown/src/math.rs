@@ -123,6 +123,6 @@ pub(super) fn protect_pipes(s: &str, options: Options) -> Cow<'_, str> {
     Cow::Owned(output)
 }
 
-pub(super) fn cell_source(text: &str) -> String {
+pub fn cell_source(text: &str) -> String {
     text.trim().replace(PIPE, "|")
 }

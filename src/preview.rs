@@ -1,8 +1,12 @@
+#[cfg(feature = "terminal")]
+mod grid;
 use crate::{
     graphics::{CellSize, Crop, Mode, Placement, Texture},
-    markdown,
+    layout,
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
+#[cfg(feature = "terminal")]
+pub use grid::Grid;
 /// Bind these actions to keys, mouse gestures or touch controls in the host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
@@ -236,7 +240,7 @@ impl Viewer {
                 let pixels = image.view(x, y, width, height);
                 let thumb = image::imageops::thumbnail(&*pixels, w.into(), u32::from(h) * 2);
                 f.render_widget(
-                    Paragraph::new(markdown::half_blocks(
+                    Paragraph::new(layout::half_blocks(
                         &DynamicImage::ImageRgba8(thumb).into_rgb8(),
                     )),
                     area,

@@ -1,9 +1,9 @@
-//! Terminal Markdown for Ratatui. The application owns I/O, input and scheduling.
+//! Terminal documents for Ratatui. The application owns I/O, input and scheduling.
 //! [Renderer] creates [Document] layouts. Move [Request]s to workers, then
 //! apply their [Update]s together on the rendering thread.
 //!
 //! ```
-//! use pt_markdown::{Kind, Mode, Renderer, Status};
+//! use pt_render::{Kind, Mode, Renderer, Status};
 //! let renderer = Renderer::new(Mode::Blocks);
 //! let mut page = renderer.render("# Notes\n\n", 60, "/workspace");
 //! page.append_batch(["At ", "$x=2$", " we stop."]);
@@ -23,16 +23,23 @@
 
 pub mod clipboard;
 mod document;
+mod embed;
+pub use embed::{Embed, Presentation};
+pub mod format;
+pub use format::{Adapter, Content, Format};
+pub use pt_markdown as markdown;
 pub mod graphics;
-pub mod markdown;
+pub mod layout;
 pub mod plugins;
 pub mod preview;
+pub mod sheet;
 pub mod theme;
+pub use sheet::{Table, TableLayout, TableMode, TablePosition, TableWindow};
 mod visual;
 
 pub use document::{Anchor, Document};
 pub use graphics::{CellSize, Mode, Placement};
-pub use markdown::{Lines, Snippet};
+pub use layout::{Lines, Snippet};
 pub use plugins::Plugins;
 use std::sync::Arc;
 use unicode_segmentation::UnicodeSegmentation;
@@ -84,7 +91,7 @@ impl Renderer {
 
     /// Display-only label, such as "m" or "F1 m". No key handling is installed.
     pub fn with_preview_key(mut self, key: &str) -> Self {
-        self.key = markdown::clean(key).replace('\n', " ").into();
+        self.key = layout::clean(key).replace('\n', " ").into();
         self
     }
 
@@ -101,18 +108,19 @@ impl Renderer {
     /// One-shot, text-only rendering for non-interactive menus and descriptions.
     /// Uses the same plugins but never creates image requests or placements.
     pub fn render_text(&self, source: &str, width: usize, base: &str) -> Lines {
-        markdown::markdown_body(
-            &markdown::clean_markdown(source),
+        layout::body(
+            None,
+            source,
             width.max(1),
             base,
             None,
             self,
-            &mut markdown::CodeCache::default(),
+            &mut layout::CodeCache::default(),
         )
     }
 
     pub fn code_block(&self, source: &str, language: &str, width: usize) -> Lines {
-        markdown::code_block(source, language, width.max(1), self)
+        layout::code_block(source, language, width.max(1), self)
     }
 
     /// Layout one standalone Markdown source, e.g. a message or a block.
@@ -123,7 +131,32 @@ impl Renderer {
         width: u16,
         base: impl Into<String>,
     ) -> Document {
-        Document::new(self.clone(), source.into(), width, base.into())
+        Document::new(
+            self.clone(),
+            document::Source::Owned(source.into()),
+            width,
+            base.into(),
+            None,
+        )
+    }
+
+    /// Parse a standalone document. No files, network requests or terminal probes.
+    pub fn render_as(
+        &self,
+        adapter: impl Adapter + 'static,
+        source: impl Into<String>,
+        width: u16,
+        base: impl Into<String>,
+    ) -> Document {
+        let source = source.into();
+        let parsed = format::Parsed::new(adapter, &source);
+        Document::new(
+            self.clone(),
+            document::Source::Owned(source),
+            width,
+            base.into(),
+            Some(Box::new(parsed)),
+        )
     }
 }
 

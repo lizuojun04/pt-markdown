@@ -1,28 +1,123 @@
-# pt-markdown
+# pt-render
 
-一个可独立使用的 Rust 终端 Markdown 库。Rust 1.89，Ratatui 0.29，AGPL-3.0-only。
+Rust 终端文档渲染库，支持 Markdown、HTML、表格、结构化数据、Mermaid 和 SVG。Rust 1.89，Ratatui 0.29，AGPL-3.0-only。
 
 ```sh
 cargo run --locked --release --example preview
-cargo run --locked --release --example preview -- --blocks
+cargo run --locked --release --example preview -- examples/documents/field.html
+cargo run --locked --release --example preview -- examples/documents/readings.csv
+cargo run --locked --release --example preview -- examples/documents/telemetry.tsv
+cargo run --locked --release --example preview -- --blocks examples/documents/pipeline.mmd
 ```
 
-示例只使用内存中的文档和图片。用 `j`、`k` 滚动，`q` 退出。图标使用终端字体，Mermaid 使用运行环境的系统字体。缺少图表所需字形时优先回退到文字。数学排版使用 STIX Two Math。
+不传文件时展示内置 Markdown。用 `j`、`k` 滚动，`q` 退出。示例只读取文档所在目录及其子目录的图片，不下载网络文件。图标使用终端字体，Mermaid 和 SVG 使用系统字体。数学排版使用 STIX Two Math。
+
+## 独立文件
+
+`Renderer::render` 继续按 Markdown 解释输入。读取独立文件时，调用方用 `Format::from_path` 识别扩展名，或显式传入格式。无法识别的扩展名返回 `None`。
+
+```rust
+use pt_render::{Format, Renderer};
+
+let renderer = Renderer::default();
+let format = Format::from_path("page.html").unwrap();
+let mut page = renderer.render_as(format, r#"<a id="lake"></a><h2>湖岸</h2>"#, 72, ".");
+assert_eq!(page.fragment("#lake"), Some(0));
+page.resize(32);
+assert_eq!(page.lines()[0].to_string(), "## 湖岸");
+```
+
+| 文件 | 展示方式 |
+|---|---|
+| `.md`、`.markdown`、`.mdown`、`.mkd` | 支持流式追加、Callouts、表格、代码高亮和媒体。围栏按语言选择展示方式。 |
+| `.html`、`.htm` | 从 HTML5 文档树生成标题、段落、引用、列表、链接、图片、表格和代码。表单控件提供静态文本。支持常用行内样式，不执行脚本、提交表单或进行浏览器级 CSS 排版。 |
+| `.csv`、`.tsv` | 固定表头和行号，数值右对齐。支持引号、跨行字段、不同列数、自动适配宽度和横向滚动。 |
+| `.json`、`.yaml`、`.yml`、`.toml` | 按源文件顺序展示键、数组下标和带类型颜色的值。`{ n }` 表示对象有 n 个键，`[ n ]` 表示数组有 n 个元素。YAML 支持多个文档，按原名展示锚点和别名。 |
+| `.mmd`、`.mermaid` | 直接渲染 Mermaid 源码。图形不可用时尝试字符图，无法解析时保留源码。 |
+| `.svg` | 使用 resvg 光栅化，支持 Kitty 图形和字符预览。外部及嵌入的图片引用不加载。 |
+
+`Document::fragment` 将 HTML 的 `id` 或旧式 `a name` 定位到所属块，空锚点不占一行。重新排版后再查询即可得到新位置。`Document::diagnostic` 返回解析错误，视口同时保留原文。图形任务的状态由 `Diagram::status` 提供。
+
+## Markdown 中的预览
+
+围栏首行只写语言名。正文和全屏视口独立排版，原文可供查看和复制。
+
+| 输入 | 正文 | 全屏 |
+|---|---|---|
+| 内嵌 HTML | 直接排版 | HTML 页面 |
+| `html`、`htm` | 高亮源码 | HTML 页面 |
+| `csv`、`tsv` | 限高表格和未显示的行列提示 | 虚拟滚动表格 |
+| `json`、`yaml`、`yml`、`toml` | 高亮源码 | 结构树 |
+| `svg`、`mermaid`、`math` | 图片、图表、公式 | 复用媒体预览 |
+| 其他语言 | 源码，按可用语法高亮 | 源码 |
+
+```rust
+use pt_render::{Renderer, Presentation};
+let renderer = Renderer::default().with_preview_key("m");
+let page = renderer.render("~~~csv\nid,name\n1,湖岸\n~~~", 64, ".");
+let entry = &page.embeds()[0];
+assert_eq!(entry.presentation(), Presentation::Table);
+let full = entry.open(&renderer, 120, page.base()).unwrap();
+assert_eq!(full.table_cell(0, 1).as_deref(), Some("湖岸"));
+assert_eq!(entry.source(), "id,name\n1,湖岸\n");
+```
+
+- `markdown::Index::new` 提供顶层块、标题和引用定义的源区间。对于 `plugins().may_have_visual(raw)` 返回假的单个围栏，可直接用 `Embed::fence` 保存区间，打开预览时才提取内容。未闭合的流式围栏只显示源码。
+- 合并 `Document::embeds()` 和 `Document::media()` 的行区间即可按阅读位置导航。前者用 `Embed::open` 获取独立视口，纯代码返回 `None`。图形用 `Diagram::viewer` 或 `Diagram::text`。用 `source` 获取原文，`Embed::source_lines` 获取高亮行。
+- 内嵌 HTML 和 CSV/TSV 在正文与全屏间共享解析数据和源文本。HTML 围栏及结构树按需解析。源码中的链接不会发起请求，嵌入页面的图片由调用方按可见范围加载。HTML 的 `pre` 和 `code` 保留字面内容。
+- 开启 `terminal` 功能后可直接使用 `preview::Grid` 维护表格光标、滚动和单元格详情。其 `draw` 输出语义颜色，宿主负责应用主题、绘制状态栏和执行复制。
+
+## CSV 和 TSV
+
+默认使用 `AUTO`。可用宽度从终端列数中扣去行号和分隔符，文字按显示列计宽。表头及最多 256 条均匀抽样的记录决定列宽。普通文本参考第 95 百分位长度，数值参考样本最大宽度。布尔、数值、日期、时间、路径和文本各自有宽度上限，极长的单个字段不会挤掉整张表。
+
+| 模式 | 排版规则 |
+|---|---|
+| `AUTO` | 理想宽度能放下所有列时原宽显示。可读最小宽度能放下时优先压缩长字段并折行。仍放不下时整列横向滚动。 |
+| `WRAP` | 强制在当前窗口换行。连每列一个宽字符都放不下时，按相同的列分组把每条记录分成几段显示。 |
+| `NOWRAP` | 保留理想列宽，按列滚动。单元格过长或含换行时显示省略号，可在详情中读全。 |
+
+[预览示例](examples/preview/table.rs) 用 `w` 轮换模式。方向键或 `h/j/k/l` 移动，`H/L` 横向翻页，`0/$` 跳首尾列，`gg/G` 跳首尾行，`Ctrl+u/d` 上下半页。`Enter` 打开单元格，`Esc` 返回。`y` 用 OSC 52 请求复制完整字段值，保留字段内的引号和换行。实际写入取决于终端剪贴板权限。
+
+```rust
+use pt_render::{Format, Renderer, TableMode, TablePosition};
+
+let mut doc = Renderer::default().render_as(Format::Csv, "id,name,comment\n1,小明,已核对", 14, "");
+doc.set_table_mode(TableMode::Auto);
+let table = doc.table().unwrap();
+let column = table.reveal(0, 2);
+let pos = TablePosition { row: 0, column, line: 0 };
+let view = doc.table_window(pos, 8).unwrap();
+assert!(view.cell_area(0, 2).is_some());
+assert_eq!(doc.table_cell(0, 2).as_deref(), Some("已核对"));
+```
+
+- [数据适配器](crates/pt-data/src/delimited.rs) 对原文建立记录索引，每 32 个字段保留一个偏移量。支持跨行引号和双引号转义。自定义数据源实现 `pt_render::format::Sheet`，只需返回指定记录的列区间。索引中第 0 条记录是表头。
+- [排版层](src/sheet.rs) 保存列宽统计和列偏移。调用方保存光标与视口位置。对外的 `TablePosition` 和 `table_cell` 从第 0 条**数据**记录、第 0 列计数，`line` 可定位一条高记录内部的视觉行。缩放后调用 `doc.resize(width)`，再用 `table.reveal(first, cursor)` 让光标所在列可见。
+- `doc.paint_at(frame, area, pos, placements)` 绘制当前视口并返回 `TableWindow`。只取布局时调用 `table_window`，`cell_area` 返回相对视口的可见矩形。表格的 `height()` 是含表头的逻辑记录数。`lines()` 会一次生成并缓存第一个横向窗口的全部行，大表滚动应使用视口接口。
+- `table_cell` 返回解码后的原始字段。行末缺失字段返回 `None`，显式空字段返回空字符串。键盘、剪贴板和文件读取由应用负责。
+
+## 架构与扩展
+
+- [pt-document](crates/pt-document/src/lib.rs) 定义 `Adapter`、`Content`、`Section`、`Sheet` 和 `Value`。富文本使用成对的结构事件，锚点随段落一起布局。
+- [pt-markdown](crates/pt-markdown/src/lib.rs) 负责 Markdown 语法和源区间。[pt-html](crates/pt-html/src/lib.rs) 直接遍历 HTML5 文档树，文本中的星号、美元符和缩进保持 HTML 语义。[pt-data](crates/pt-data/src/lib.rs) 负责表格和数据树。
+- 根包 `pt-render` 提供 [格式选择](src/format.rs)、[文档状态](src/document.rs)、[共享排版](src/layout.rs)、主题、图标、语法高亮、媒体缓存与终端绘制。独立 HTML、表格和数据树在源码改变时解析，调整列宽、切换主题和应用图片尺寸时复用解析结果。
+- 新格式可实现 `pt_render::Adapter` 并直接传给 `render_as`。自定义适配器负责提供平衡的事件、表格的按区间读取接口及安全的文本，参见[适配器测试](tests/documents.rs)。
 
 ## 接入
 
-Cargo 包名为 `pt-markdown`，Rust 代码中使用 `pt_markdown`。同级项目可在 `Cargo.toml` 中添加以下依赖。
+Cargo 包名为 `pt-render`，Rust 代码中使用 `pt_render`。同级项目可在 `Cargo.toml` 中添加以下依赖。
 
 ```toml
 [dependencies]
-pt-markdown = { path = "../pt-markdown" }
+pt-render = { path = "../pt-render" }
 ratatui = { version = "0.29", default-features = false }
 ```
 
 默认的 `terminal` 功能提供可选的终端探测和交互示例。将依赖设置为 `default-features = false` 后可使用自己的终端后端，直接传入 `Mode` 和 `CellSize`。排版本身不读取终端状态。
 
 ```rust
-use pt_markdown::{CellSize, Mode, Plugins, Renderer};
+use pt_render::{CellSize, Mode, Plugins, Renderer};
 
 let renderer = Renderer::new(Mode::Blocks)
     .with_cell_size(CellSize::new(10., 20.).unwrap())
@@ -39,7 +134,7 @@ let top = page.locate(pin);
 assert!(top < page.height());
 ```
 
-在应用中，把 `Request` 发到工作线程，将产出的 `Update` 按帧合并。完整绘制顺序见 [examples/preview.rs](examples/preview.rs)。该示例为便于阅读，同步生成固定样本。
+在应用中，把 `Request` 发到工作线程，将产出的 `Update` 按帧合并。完整绘制顺序见 [examples/preview.rs](examples/preview.rs)。该示例为便于阅读，同步处理媒体任务。
 
 - `Renderer` 是可克隆的配置快照。每个文档可独立选择主题、图标、代码围栏扩展、单元格尺寸和预览提示文字。提示文字不绑定按键。菜单等纯文本区域可用 `render_text`，独立代码块可用 `code_block`，两者使用同一份样式配置。
 - `Document` 保存一次排版的源码、行、代码片段和媒体位置。可按消息、文件或独立块划分文档。引用定义、脚注等跨段语法应放在同一文档。切换工作区、Host 或权限范围时创建新文档。
@@ -52,9 +147,9 @@ assert!(top < page.height());
 1. 用 `pending(top..end)` 按行获取任务，范围可自行加入前后预取。文档内同一图片的多个位置共享 ID，正文和表格也可复用。调用方用 ID 管理在途任务。外部文件内容变化时调用 `invalidate(id)`，旧请求的结果会失效。多项变更可用 `invalidate_many` 合并重排。用 `release` 释放图像内容并保留占位尺寸。
 
    应用可用 `Update::cache_bytes` 估算缓存大小。跨文档复用前，应用须先核对工作区、权限范围和文件版本，再调用 `Update::reuse` 匹配目标请求的内容和渲染条件。失效的原始结果不能直接写入新文档。
-2. 路径、URL、访问权限、代理、网络下载、远程文件读取和视频解码均由应用处理。`base` 用于路径显示。渲染器不会打开 Markdown 中给出的文件和 URL，SVG 的外部图像引用也不会加载。
+2. 路径、URL、访问权限、代理、网络下载、远程文件读取和视频解码均由应用处理。`base` 用于路径显示。渲染器不会打开文档中给出的文件和 URL，SVG 的外部图像引用也不会加载。
 3. 图片默认以 16∶9 占位，图形模式下限高 14 行。可用 `header` 读头，或用 `dimensions` 传入探测到的原始尺寸。传入 `render_measured` 的回调可提前提交测量。提交前用 `anchor` 记录阅读位置，提交后用 `locate` 跟随同一张图或表格行。这个锚点适用于同一份源码的媒体重排。
-4. 普通图片和 GIF 向 `render` 传入编码文件，视频传入已解码的首帧 PNG 或 JPEG。需要时用 `with_duration` 加上毫秒时长。公式、Mermaid 传空切片。获取失败时由应用调用 `request.failed("[Image not found]")` 等并提交结果。只传入可信的单行静态提示，避免显示原始路径、URL 或进程输出。库对无效图片返回 `[Image decode failed]`，对渲染异常返回 `[Render failed]`。正文、表格及 `Status::Failed` 使用同一提示。可见的错误项保留行位置，应用可在预览中显示提示，或用 `invalidate` 重新加载。PNG、JPEG、GIF、WebP、BMP、ICO、SVG 均可作为图片输入。
+4. 普通图片和 GIF 向 `render` 传入编码文件，视频传入已解码的首帧 PNG 或 JPEG。需要时用 `with_duration` 加上毫秒时长。公式、Mermaid、独立 SVG 传空切片。获取失败时由应用调用 `request.failed("[Image not found]")` 等并提交结果。只传入可信的单行静态提示，避免显示原始路径、URL 或进程输出。库对无效图片返回 `[Image decode failed]`，对渲染异常返回 `[Render failed]`。正文、表格及 `Status::Failed` 使用同一提示。可见的错误项保留行位置，应用可在预览中显示提示，或用 `invalidate` 重新加载。PNG、JPEG、GIF、WebP、BMP、ICO、SVG 均可作为图片输入。
 5. 全屏使用 `Diagram::viewer` 或 `Viewer::image`。应用自行决定按键、选中对象、播放时钟与解码方式。用 `Viewer::frame` 传递来自可信解码器的 PNG 帧，通过 `adjust` 缩放和平移，`canvas` 绘制。图形模式先放置新帧再删除旧帧。
 6. `Diagram::copy` 返回 `Payload`。原文件返回目标引用，应用解析后写入剪贴板。公式和图表可导出 PNG 或源码。复制动图或视频当前帧需提供当前 `Viewer`。字符模式复制静态图片画面时也应提供由原图构造的 `Viewer`。
 
@@ -127,16 +222,18 @@ assert!(top < page.height());
 ## 验证
 
 ```sh
-cargo fmt --check
-cargo clippy --locked --all-targets -- -D warnings
-cargo test --locked
-cargo test --locked --no-default-features
+cargo fmt --all --check
+cargo clippy --workspace --locked --all-targets --all-features -- -D warnings
+cargo test --workspace --locked --all-features
+cargo test --workspace --locked --no-default-features
+cargo test --locked --example preview
 cargo bench --locked --bench layout
+cargo bench --locked --bench sheets
 rustup target add x86_64-unknown-linux-musl
 CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld \
   cargo build --locked --release --target x86_64-unknown-linux-musl --example preview
 ```
 
-[逐格测试](tests/parity.rs)使用从 PUA TUI 与 ptv 独立取得的共同结果，覆盖 4 种主题及 27、66、118 列，检查字符、前景色、背景色和字体修饰。媒体、视口、流式输入与插件另有测试。[性能测试](benches/layout.rs)使用内存后端，输出预热后耗时的中位数和第 95 百分位，绘制不含终端传输。
+[逐格测试](tests/parity.rs)使用从 PUA TUI 与 ptv 独立取得的共同结果，覆盖 4 种主题及 27、66、118 列，检查字符、前景色、背景色和字体修饰。媒体、视口、流式输入与插件另有测试。[性能测试](benches/layout.rs)使用内存后端，输出预热后耗时的中位数和第 95 百分位，绘制不含终端传输。[表格基准](benches/sheets.rs) 使用 120×32 的内存终端，分别测量索引和列宽统计、首屏、随机纵向滚动、缩放重绘与横向移动。输入数据在计时前生成。
 
 代码图标数据来自 nvim-web-devicons。第三方授权文件见 [licenses](licenses/)。

@@ -1,0 +1,12 @@
+name: 晨光观测
+defaults: &standard
+  interval: 5m
+  samples: 3
+stations:
+  - name: 东岸
+    config: *standard
+  - name: 松林
+    config: *standard
+archive:
+  enabled: true
+  keep: 30

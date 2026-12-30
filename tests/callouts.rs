@@ -1,4 +1,4 @@
-use pt_markdown::{Document, Mode, Plugins, Renderer, theme};
+use pt_render::{Document, Mode, Plugins, Renderer, theme};
 use ratatui::{Terminal, backend::TestBackend};
 use serde_json::json;
 

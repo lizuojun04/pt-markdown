@@ -1,0 +1,11 @@
+title = "观测日志"
+start = 06:00:00
+[display]
+theme = "tide"
+graphics = true
+[export]
+formats = ["csv", "svg"]
+precision = 1
+[export.image]
+width = 840
+height = 320

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8">
+  <title>湖岸观测站</title>
+</head>
+<body>
+  <header>
+    <h1>晨光观测日志</h1>
+    <nav><a href="#light">光照</a> · <a href="#method">采样方法</a> · <a href="#contact">订阅</a></nav>
+  </header>
+  <main>
+    <a id="light"></a>
+    <h2>01 · 光照变化</h2>
+    <p>雾在 <strong>06:30</strong> 散开。东岸光照第一次超过 <code>150 lux</code>。</p>
+    <img src="morning.svg" alt="湖岸光照曲线">
+
+    <section id="method">
+      <h2>02 · 采样方法</h2>
+      <ol>
+        <li>每隔 5 分钟记录一次读数。</li>
+        <li>连续采样三次，取平均值。</li>
+      </ol>
+      <pre><code class="language-python">samples = [128, 155, 167]
+mean = sum(samples) / len(samples)</code></pre>
+    </section>
+
+    <section id="contact">
+      <h2>03 · 订阅日志</h2>
+      <form><label for="email">邮箱</label> <input id="email" type="email" placeholder="name@example.org"> <button>订阅</button></form>
+    </section>
+  </main>
+</body>
+</html>

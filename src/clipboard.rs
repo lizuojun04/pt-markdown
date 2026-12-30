@@ -28,15 +28,18 @@ impl Diagram {
         if action == CopyAction::Source || self.kind() == Kind::Table {
             return Ok(Payload::Text(self.source()));
         }
+        if self.kind().is_picture()
+            && action == CopyAction::Frame
+            && let Some(frame) = frame
+        {
+            return frame.png().map(Payload::Png);
+        }
         if self.kind() == Kind::Picture {
             if action == CopyAction::Original {
                 return Ok(Payload::Original {
                     target: self.source(),
                     motion: crate::motion(self.source()),
                 });
-            }
-            if let Some(frame) = frame {
-                return frame.png().map(Payload::Png);
             }
             if crate::motion(self.source()).is_some() {
                 return Err(io::Error::other("current frame required"));

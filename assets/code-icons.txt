@@ -3,7 +3,7 @@
  019833 .gvimrc .vimrc _gvimrc _vimrc vim
  CBCB41 .pnpmfile.cjs .prettierrc.cjs .prettierrc.js .prettierrc.mjs cjs commitlint.config.js es eslint.config.cjs eslint.config.js eslint.config.mjs gruntfile.babel.js gruntfile.js gulpfile.babel.js gulpfile.js i18n.config.js javascript js jsm mjs next.config.cjs next.config.js nodejs nuxt.config.cjs nuxt.config.js nuxt.config.mjs playwright.config.cjs playwright.config.js playwright.config.mjs prettier.config.cjs prettier.config.js prettier.config.mjs spec.js stories.js stories.mjs svelte.config.js tailwind.config.js tailwind.config.mjs test.js vite.config.cjs vite.config.js vite.config.mjs vitest.config.cjs vitest.config.js vitest.config.mjs
  F54D27 .prettierignore commit gitattributes gitcommit gitignore prettierignore
- CBCB41 .prettierrc.json .prettierrc.json5 .settings.json bd bda cps cson geojson hujson ionic.config.json ipynb json json-patch json5 jsonc jsonl jsonp jupyterlab-settings mcmeta package-lock.json package.json slnf sublime-project sublime-settings sublime-workspace tsconfig.json vercel.json webmanifest wrangler.jsonc xci
+ CBCB41 .prettierrc.json .prettierrc.json5 .settings.json bd bda cps cson geojson hujson ionic.config.json json json-patch json5 jsonc jsonl jsonp mcmeta package-lock.json package.json slnf sublime-project sublime-settings sublime-workspace tsconfig.json vercel.json webmanifest wrangler.jsonc xci
  9C4221 .prettierrc.toml toml wrangler.toml
  519ABA 4th forth fs fsharp fsi fsscript fsx ft fth
  2E63FF a43 a90 h32 h80 h86 hex ihe ihex ihx int mcs

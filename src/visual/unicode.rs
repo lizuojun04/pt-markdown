@@ -1,4 +1,4 @@
-use crate::{markdown::Lines, theme};
+use crate::{layout::Lines, theme};
 use latex_rust::{
     AtomKind, Delimiter, EnvRow, IntegralKind, MathNode as N, MatrixStyle, glyph_char,
 };

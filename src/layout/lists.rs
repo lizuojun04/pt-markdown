@@ -77,7 +77,7 @@ impl Lists {
 
 #[cfg(test)]
 mod tests {
-    use crate::markdown::markdown;
+    use crate::layout::markdown;
     use ratatui::prelude::*;
 
     #[test]

@@ -1,4 +1,4 @@
-use super::{Art, CellSize, Diagram, Kind, Output, markdown, placeholder, theme, unicode};
+use super::{Art, CellSize, Diagram, Kind, Output, layout, placeholder, theme, unicode};
 use latex_rust::{
     Color, Dim, MathFont, MathNode, MathStyle, SvgOptions, layout_with_em_size_pt, render_svg,
 };
@@ -143,12 +143,12 @@ impl Diagram {
         !src.contains('\n') && !src.contains(r"\\")
     }
 
-    pub(super) fn formula_text(&self, width: usize, renderer: &crate::Renderer) -> markdown::Lines {
+    pub(super) fn formula_text(&self, width: usize, renderer: &crate::Renderer) -> layout::Lines {
         match &self.art {
             Some(Art::Text(lines)) => {
                 let cols = lines.iter().map(Line::width).max().unwrap_or(0);
                 if cols > width {
-                    return markdown::code_block(self.source(), "math", width, renderer);
+                    return layout::code_block(self.source(), "math", width, renderer);
                 }
                 let pad = " ".repeat((width - cols) / 2);
                 lines
@@ -160,7 +160,7 @@ impl Diagram {
                     })
                     .collect()
             }
-            _ => markdown::code_block(self.source(), "math", width, renderer),
+            _ => layout::code_block(self.source(), "math", width, renderer),
         }
     }
 }
@@ -173,7 +173,7 @@ pub(super) fn frame(
     lines: &mut std::vec::IntoIter<Line<'static>>,
     width: usize,
     top: usize,
-) -> Option<markdown::Lines> {
+) -> Option<layout::Lines> {
     if width < 7 || !items[first].measure_formula(width) {
         return None;
     }

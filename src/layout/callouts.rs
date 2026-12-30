@@ -161,13 +161,13 @@ impl Header<'_> {
             label.push_str(self.title);
         } else {
             // Read inline text after markup and math escaping, keeping a single title style.
-            let title = super::markup::prepare(self.title, Options::empty());
+            let title = pt_markdown::prepare_inline(self.title, Options::empty());
             for event in Parser::new(&title) {
                 if let Event::Text(text) | Event::Code(text) = event {
                     label.push_str(&text);
                 }
             }
-            label = super::clean(&super::math::cell_source(&label));
+            label = super::clean(&pt_markdown::cell_source(&label));
         }
         label
     }

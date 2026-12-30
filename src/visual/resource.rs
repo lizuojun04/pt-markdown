@@ -134,7 +134,7 @@ impl Request {
         if width == 0 || height == 0 {
             return None;
         }
-        let size = if self.kind == Kind::Picture {
+        let size = if self.kind.is_picture() {
             Size::picture(width, height, self.mode)
         } else if self.mode.graphics() {
             Size::Pixels(width, height)
@@ -196,6 +196,9 @@ impl Request {
             }
         }));
         let output = match output {
+            Ok(Some(Output::Source)) if self.kind == Kind::Svg => {
+                return self.failed("[SVG decode failed]");
+            }
             Ok(Some(output)) => output,
             Ok(None) => return self.failed("[Image decode failed]"),
             Err(_) => return self.failed("[Render failed]"),
@@ -259,7 +262,7 @@ impl Diagram {
         self.art = None;
         self.fingerprint = None;
         self.duration = 0;
-        self.size = (self.kind == Kind::Picture).then(|| Size::estimate(self.mode));
+        self.size = self.kind.is_picture().then(|| Size::estimate(self.mode));
         if let Some(cell) = &mut self.cell {
             cell.fitted = None;
         }

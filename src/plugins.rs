@@ -1,5 +1,5 @@
 //! Per-renderer declarative theme, icon, callout, and fenced block extensions.
-use crate::{markdown::Registry, theme::StyleSet};
+use crate::{layout::Registry, theme::StyleSet};
 use ratatui::style::Color;
 use serde_json::Value;
 
@@ -8,7 +8,7 @@ use serde_json::Value;
 #[derive(PartialEq)]
 pub struct Plugins {
     pub(crate) fences: Registry,
-    pub(crate) callouts: crate::markdown::Callouts,
+    pub(crate) callouts: crate::layout::Callouts,
     pub(crate) styles: StyleSet,
     pub(crate) selected: String,
 }
@@ -24,7 +24,7 @@ impl Plugins {
     pub fn new(manifests: &Value, selected: &str) -> Self {
         Self {
             fences: Registry::new(manifests),
-            callouts: crate::markdown::Callouts::new(manifests),
+            callouts: crate::layout::Callouts::new(manifests),
             styles: StyleSet::resolve(manifests, selected),
             selected: selected.into(),
         }

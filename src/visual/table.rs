@@ -1,6 +1,6 @@
 use super::{
     Art, Diagram, Kind, Layout,
-    markdown::{self, Lines},
+    layout::{self, Lines},
     math, placeholder, size, theme,
 };
 use ratatui::prelude::*;
@@ -82,9 +82,9 @@ impl Diagram {
             match &self.art {
                 Some(Art::Text(lines)) => lines
                     .iter()
-                    .flat_map(|l| markdown::wrap(l.clone(), width))
+                    .flat_map(|l| layout::wrap(l.clone(), width))
                     .collect(),
-                _ => markdown::wrap(Line::from(self.fallback()), width),
+                _ => layout::wrap(Line::from(self.fallback()), width),
             }
         };
         for line in &mut rows {

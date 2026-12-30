@@ -9,13 +9,14 @@ use crate::{CellSize, Renderer};
 pub use resource::{MediaId, Request, Status, Update};
 use std::collections::HashMap;
 mod size;
+mod svg;
 mod table;
 mod unicode;
 use size::Size;
 
 use crate::{
     graphics::{Crop, Mode, Texture},
-    markdown::{self, Lines},
+    layout::{self, Lines},
     theme,
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -33,6 +34,7 @@ pub enum Kind {
     Mermaid,
     Table,
     Picture,
+    Svg,
     Inline,
     Display,
 }
@@ -42,6 +44,9 @@ enum Output {
     Source,
 }
 impl Kind {
+    pub(crate) fn is_picture(self) -> bool {
+        matches!(self, Self::Svg | Self::Picture)
+    }
     fn render(
         self,
         src: &str,
@@ -52,8 +57,11 @@ impl Kind {
     ) -> Output {
         match self {
             Self::Picture => unreachable!(),
+            Self::Svg => {
+                picture::render(src.as_bytes(), graphics, measured).unwrap_or(Output::Source)
+            }
             Self::Mermaid => mermaid::render(src, graphics, measured),
-            Self::Table => Output::Text(markdown::tsv(src, usize::MAX)),
+            Self::Table => Output::Text(layout::tsv(src, usize::MAX)),
             _ => math::render(
                 src,
                 self == Self::Display,
@@ -117,7 +125,7 @@ impl Diagram {
             block_source: None,
             src,
             art: None,
-            size: (kind == Kind::Picture).then(|| Size::estimate(renderer.mode)),
+            size: kind.is_picture().then(|| Size::estimate(renderer.mode)),
             duration: 0,
             fingerprint: None,
 
@@ -136,13 +144,12 @@ impl Diagram {
 
     /// Includes visible failure labels so previews can still address them.
     pub fn lines_in_row(&self) -> Option<std::ops::Range<usize>> {
-        (self.height > 0 && !matches!(self.art, Some(Art::Source)))
-            .then_some(self.top..self.top + self.height)
+        (self.height > 0).then_some(self.top..self.top + self.height)
     }
 
-    pub fn snippet(&self) -> Option<markdown::Snippet> {
+    pub fn snippet(&self) -> Option<layout::Snippet> {
         let source = self.block_source.as_ref()?;
-        (self.height > 0).then(|| markdown::Snippet {
+        (self.height > 0).then(|| layout::Snippet {
             lines: self.top..self.top + self.height,
             source: source.clone(),
         })
@@ -154,17 +161,19 @@ impl Diagram {
 
     fn lines(&mut self, width: usize, renderer: &Renderer, interactive: bool) -> Lines {
         if let Some(Art::Failed(message)) = &self.art {
-            return markdown::wrap(Line::from((*message).fg(theme::CORAL)), width);
+            return layout::wrap(Line::from((*message).fg(theme::CORAL)), width);
         }
         if self.kind == Kind::Table {
-            return markdown::tsv(&self.src, width);
+            return layout::tsv(&self.src, width);
         }
         if self.kind == Kind::Display {
             return self.formula_text(width, renderer);
         }
         let available = width.saturating_sub(4);
-        let picture = self.kind == Kind::Picture;
-        let (name, title) = if picture {
+        let picture = self.kind.is_picture();
+        let (name, title) = if self.kind == Kind::Svg {
+            (" svg", theme::IMAGE_TITLE)
+        } else if picture {
             let name = match player::motion(&self.src) {
                 Some(player::Motion::Gif) => " GIF",
                 Some(player::Motion::Video) => " video",
@@ -175,7 +184,7 @@ impl Diagram {
             ("mermaid", theme::AQUA)
         };
         let mut hint = String::new();
-        if picture && player::motion(&self.src) == Some(player::Motion::Video) {
+        if self.kind == Kind::Picture && player::motion(&self.src) == Some(player::Motion::Video) {
             let stamp = if self.duration > 0 {
                 player::time(self.duration)
             } else {
@@ -218,7 +227,7 @@ impl Diagram {
                     let cols = lines.iter().map(Line::width).max().unwrap_or(0);
                     if cols > available {
                         if !picture && (!interactive || width < 30) {
-                            return markdown::code_block(self.source(), "mermaid", width, renderer);
+                            return layout::code_block(self.source(), "mermaid", width, renderer);
                         }
                         // Clip each row at the same column; wrapping would break the edges.
                         let rows = lines
@@ -229,13 +238,13 @@ impl Diagram {
                                     return line;
                                 }
                                 let mut first =
-                                    markdown::wrap(line, available.saturating_sub(1).max(1))
+                                    layout::wrap(line, available.saturating_sub(1).max(1))
                                         .remove(0);
                                 first.push_span("…".fg(theme::AQUA));
                                 first
                             })
                             .collect();
-                        return markdown::framed_block(
+                        return layout::framed_block(
                             rows,
                             name,
                             &if key.is_empty() {
@@ -252,7 +261,7 @@ impl Diagram {
                 }
                 None if picture => return vec![Line::from("…".fg(theme::SUBTEXT0))],
                 _ if picture => return vec![Line::from("[Image]".fg(theme::PICTURE))],
-                _ => return markdown::code_block(self.source(), "mermaid", width, renderer),
+                _ => return layout::code_block(self.source(), "mermaid", width, renderer),
             }
         };
         if width < 7 {
@@ -261,7 +270,7 @@ impl Diagram {
         let frame = (cols + 4).max(name.width() + hint.width() + 6).min(width);
         self.left += (frame - cols) / 2;
         self.width = cols;
-        markdown::framed_block(lines, name, &hint, frame, theme::OVERLAY1, title)
+        layout::framed_block(lines, name, &hint, frame, theme::OVERLAY1, title)
     }
 }
 
@@ -371,7 +380,12 @@ impl<'a> Layout<'a> {
         self.items.push(d);
         mark
     }
-    pub fn finish(mut self, lines: Lines, width: usize) -> Lines {
+    pub fn finish(
+        mut self,
+        lines: Lines,
+        width: usize,
+        targets: &mut [(crate::embed::Mark, usize)],
+    ) -> Lines {
         if self.items.is_empty() {
             if let Some(cache) = self.cache {
                 cache.clear();
@@ -379,8 +393,14 @@ impl<'a> Layout<'a> {
             return lines;
         }
         let mut out = Lines::with_capacity(lines.len());
+        let count = lines.len();
+        let mut targets = targets.iter_mut().peekable();
         let mut lines = lines.into_iter();
         while let Some(mut line) = lines.next() {
+            let row = count - lines.len() - 1;
+            while let Some((_, target)) = targets.next_if(|(_, r)| *r <= row) {
+                *target = out.len();
+            }
             let mut x = 0;
             let mut block = None;
             let mut cells = vec![];
@@ -426,6 +446,9 @@ impl<'a> Layout<'a> {
                 out.push(line);
             }
         }
+        for (_, target) in targets {
+            *target = out.len();
+        }
         if let Some(items) = self.cache {
             *items = self.items;
         }
@@ -454,8 +477,9 @@ impl Diagram {
             .as_ref()
             .and_then(|c| c.fitted.as_ref())
             .map_or((texture, w, h), |(t, w, h)| (t, w, h));
-        let border =
-            usize::from(d.cell.is_none() && matches!(d.kind, Kind::Picture | Kind::Mermaid));
+        let border = usize::from(
+            d.cell.is_none() && matches!(d.kind, Kind::Picture | Kind::Svg | Kind::Mermaid),
+        );
         let height = d.height.saturating_sub(2 * border);
         let y = y + border as isize;
         let skip = (-y).max(0) as usize;

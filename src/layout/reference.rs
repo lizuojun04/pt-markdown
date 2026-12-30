@@ -118,7 +118,7 @@ pub(super) fn finish(line: &mut Line<'static>, start: usize, dest: &str, cwd: &s
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::markdown::markdown;
+    use crate::layout::markdown;
 
     #[test]
     fn workspace_links_distinguish_files_and_leave_descriptions_intact() {

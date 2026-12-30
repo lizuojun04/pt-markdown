@@ -1,5 +1,9 @@
 use crate::{
-    Diagram, Lines, MediaId, Placement, Renderer, Request, Snippet, Status, Update, markdown,
+    Diagram, Lines, MediaId, Placement, Renderer, Request, Snippet, Status, Update, layout,
+};
+use crate::{
+    Table, TableMode, TablePosition, TableWindow,
+    format::{Content, Parsed, Sheet},
 };
 use ratatui::prelude::*;
 use std::{
@@ -21,23 +25,47 @@ enum Pin {
     Rule(usize),
 }
 
+// Streaming revisions need amortized appends. Opening an embedded table must
+// share the bytes its offsets refer to until the preview itself is edited.
+pub(crate) enum Source {
+    Owned(String),
+    Shared(std::sync::Arc<str>),
+}
+
+impl std::ops::Deref for Source {
+    type Target = str;
+    fn deref(&self) -> &str {
+        match self {
+            Source::Owned(s) => s,
+            Source::Shared(s) => s,
+        }
+    }
+}
 /// A retained layout. Scrolling only paints the requested viewport.
 pub struct Document {
     renderer: Renderer,
-    source: String,
+    source: Source,
     base: String,
     width: u16,
     lines: Lines,
     media: Vec<Diagram>,
     index: Option<Box<MediaIndex>>,
     rules: Vec<usize>,
-    code: markdown::CodeCache,
+    code: layout::CodeCache,
+    parsed: Option<Box<Parsed>>,
 }
 
 impl Document {
-    pub(crate) fn new(renderer: Renderer, source: String, width: u16, base: String) -> Self {
+    pub(crate) fn new(
+        renderer: Renderer,
+        source: Source,
+        width: u16,
+        base: String,
+        parsed: Option<Box<Parsed>>,
+    ) -> Self {
         let mut doc = Self {
             renderer,
+            parsed,
             source,
             width,
             base,
@@ -45,26 +73,79 @@ impl Document {
             media: vec![],
             index: None,
             rules: vec![],
-            code: markdown::CodeCache::default(),
+            code: layout::CodeCache::default(),
         };
+        doc.index_table();
         doc.layout();
         doc
     }
 
+    pub fn format_name(&self) -> &'static str {
+        self.parsed
+            .as_ref()
+            .map_or("Markdown", |p| p.adapter.name())
+    }
+
+    /// Source parsing errors also appear above the original text in the viewport.
+    pub fn diagnostic(&self) -> Option<&str> {
+        self.parsed
+            .as_ref()?
+            .data
+            .content
+            .as_ref()
+            .err()
+            .map(String::as_str)
+    }
+
+    /// Resolve a fragment to the current row of its enclosing block after reflow.
+    pub fn fragment(&self, name: &str) -> Option<usize> {
+        let name = name.strip_prefix('#').unwrap_or(name);
+        if name.is_empty() {
+            return Some(0);
+        }
+        let name = percent_encoding::percent_decode_str(name)
+            .decode_utf8()
+            .ok()?;
+        self.code
+            .embed
+            .anchors
+            .iter()
+            .find(|(key, _)| *key == name)
+            .map(|(_, row)| (*row).min(self.height().saturating_sub(1)))
+    }
+
+    fn reparse(&mut self) {
+        if let Some(p) = self.parsed.as_mut() {
+            let source = self.source.trim_start_matches('\u{feff}');
+            p.data = crate::format::Data::new(p.adapter.parse(source), source);
+        }
+        self.index_table();
+        self.layout();
+    }
+
+    fn index_table(&mut self) {
+        if let Some(p) = self.parsed.as_deref_mut() {
+            let mode = p.table.as_ref().map(Table::mode).unwrap_or_default();
+            p.table = match &p.data.content {
+                Ok(Content::Sheet(data)) => Some(Table::new(
+                    data.as_ref(),
+                    p.data.columns.clone(),
+                    self.width,
+                    mode,
+                )),
+                _ => None,
+            }
+        }
+    }
+
     fn layout(&mut self) {
         let text = self.source.trim_start_matches('\u{feff}');
-        let clean;
-        let text = if text
-            .chars()
-            .any(|c| c.is_control() && !matches!(c, '\n' | '\t'))
-        {
-            clean = markdown::clean_markdown(text);
-            &clean
-        } else {
-            text
-        };
+        if let Some(table) = self.parsed.as_deref_mut().and_then(|p| p.table.as_mut()) {
+            table.plan(self.width, table.mode());
+        }
         self.code.reclaim(&mut self.lines);
-        self.lines = markdown::markdown_body(
+        self.lines = layout::body(
+            self.parsed.as_deref_mut(),
             text,
             self.width.max(1) as usize,
             &self.base,
@@ -78,7 +159,7 @@ impl Document {
             self.index.get_or_insert_default().rebuild(&self.media);
         }
         self.rules.clear();
-        self.rules.extend(markdown::table_rules(&self.lines));
+        self.rules.extend(layout::table_rules(&self.lines));
     }
 
     /// Compact retained lines when loading history. Do not run per token.
@@ -94,7 +175,10 @@ impl Document {
     }
     /// Recover the owned source when moving a document to a new resource scope.
     pub fn into_source(self) -> String {
-        self.source
+        match self.source {
+            Source::Owned(s) => s,
+            Source::Shared(s) => s.to_string(),
+        }
     }
     pub fn renderer(&self) -> &Renderer {
         &self.renderer
@@ -105,12 +189,56 @@ impl Document {
     pub fn width(&self) -> u16 {
         self.width
     }
+    /// Logical record count including the header for virtual tables, visual lines otherwise.
     pub fn height(&self) -> usize {
-        self.lines.len()
+        self.table().map_or(self.lines.len(), |t| {
+            t.rows() + usize::from(!t.columns().is_empty())
+        })
     }
-    /// Semantic colors are resolved by [Self::paint] or [crate::Plugins::apply].
+    pub fn table(&self) -> Option<&Table> {
+        self.parsed.as_ref()?.table.as_ref()
+    }
+    fn sheet(&self) -> Option<(&Table, &dyn Sheet, &str)> {
+        let p = self.parsed.as_deref()?;
+        let Ok(Content::Sheet(data)) = &p.data.content else {
+            return None;
+        };
+        Some((
+            p.table.as_ref()?,
+            data.as_ref(),
+            self.source.trim_start_matches('\u{feff}'),
+        ))
+    }
+    pub fn set_table_mode(&mut self, mode: TableMode) {
+        if let Some(table) = self.parsed.as_deref_mut().and_then(|p| p.table.as_mut()) {
+            table.plan(self.width, mode);
+        }
+    }
+    /// Unwrapped and unescaped source field. Data rows and columns are zero-based.
+    pub fn table_cell(&self, row: usize, column: usize) -> Option<std::borrow::Cow<'_, str>> {
+        let (_, data, source) = self.sheet()?;
+        data.cells(source, row.checked_add(1)?, column..column.checked_add(1)?)
+            .pop()
+    }
+    pub fn table_window(&self, position: TablePosition, height: usize) -> Option<TableWindow> {
+        let (table, data, source) = self.sheet()?;
+        Some(table.window(data, source, position, height))
+    }
+    /// Explicit full-height text export. For large tables prefer [Self::paint_at]
+    /// or [Self::table_window], which only lay out the requested rectangle.
     pub fn lines(&self) -> &Lines {
+        if let Some((table, data, source)) = self.sheet() {
+            return table.full.get_or_init(|| {
+                table
+                    .window(data, source, TablePosition::default(), usize::MAX)
+                    .lines
+            });
+        }
         &self.lines
+    }
+    /// Markdown code and HTML previews in source order. Graphics stay in media().
+    pub fn embeds(&self) -> &[crate::Embed] {
+        &self.code.embed.items
     }
     pub fn snippets(&self) -> &[Snippet] {
         &self.code.snippets
@@ -123,11 +251,11 @@ impl Document {
     /// create a new document even when the relative URLs look the same.
     pub fn replace(&mut self, source: impl Into<String>) {
         let source = source.into();
-        if self.source == source {
+        if *self.source == source {
             return;
         }
-        self.source = source;
-        self.layout();
+        self.source = Source::Owned(source);
+        self.reparse();
     }
     pub fn append(&mut self, text: &str) {
         self.append_batch([text]);
@@ -137,9 +265,14 @@ impl Document {
     /// can change earlier paragraphs, so parsing is performed once per batch.
     pub fn append_batch<'a>(&mut self, deltas: impl IntoIterator<Item = &'a str>) {
         let start = self.source.len();
-        self.source.extend(deltas);
+        if let Source::Shared(s) = &self.source {
+            self.source = Source::Owned(s.to_string());
+        }
+        if let Source::Owned(s) = &mut self.source {
+            s.extend(deltas)
+        }
         if start != self.source.len() {
-            self.layout();
+            self.reparse();
         }
     }
 
@@ -291,17 +424,40 @@ impl Document {
         top: usize,
         placements: &mut Vec<Placement>,
     ) {
+        self.paint_at(
+            frame,
+            area,
+            TablePosition {
+                row: top,
+                ..Default::default()
+            },
+            placements,
+        );
+    }
+
+    /// Tables pin the header and row numbers. The returned viewport can locate
+    /// a cursor without a second layout. Other documents use the row as a line offset.
+    pub fn paint_at(
+        &self,
+        frame: &mut Frame,
+        area: Rect,
+        position: TablePosition,
+        placements: &mut Vec<Placement>,
+    ) -> Option<TableWindow> {
         let area = area.intersection(frame.area());
         if area.is_empty() {
-            return;
+            return None;
         }
-        let Some(rows) = self.lines.get(top..) else {
-            return;
-        };
-        for (i, line) in rows.iter().take(area.height as usize).enumerate() {
-            frame.render_widget(line, Rect::new(area.x, area.y + i as u16, area.width, 1));
+        let window = self.table_window(position, area.height as usize);
+        if let Some(view) = &window {
+            frame.render_widget(view, area);
+        } else if let Some(rows) = self.lines.get(position.row..) {
+            for (i, line) in rows.iter().take(area.height as usize).enumerate() {
+                frame.render_widget(line, Rect::new(area.x, area.y + i as u16, area.width, 1));
+            }
         }
-        for d in self.visible(top..top + area.height as usize) {
+        let top = position.row;
+        for d in self.visible(top..top.saturating_add(area.height as usize)) {
             d.paint(frame, area, -(top as isize), placements);
         }
         if self.renderer.mode == crate::Mode::Mono {
@@ -309,6 +465,7 @@ impl Document {
         } else {
             self.renderer.plugins.apply(frame.buffer_mut(), area);
         }
+        window
     }
 }
 

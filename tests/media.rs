@@ -1,5 +1,5 @@
 use image::{ImageFormat, RgbImage};
-use pt_markdown::{
+use pt_render::{
     CellSize, Document, Kind, Mode, Motion, Renderer, Request, Status, Update,
     clipboard::{CopyAction, Payload},
     graphics::Graphics,

@@ -62,32 +62,3 @@ pub fn prepare(s: &str, options: Options) -> Cow<'_, str> {
     }
     source
 }
-
-#[cfg(test)]
-mod tests {
-    use super::super::markdown;
-    use ratatui::style::Modifier;
-
-    #[test]
-    fn punctuation_in_chinese_strong_text_does_not_expose_delimiters() {
-        let src = "公司**舞肌科技（Wuji）**的前**算法**研究员，来自**「上海」**的团队。";
-        let lines = markdown(src, 120, "");
-        assert_eq!(lines[0].to_string(), src.replace("**", ""));
-        let strong: String = lines[0]
-            .spans
-            .iter()
-            .filter(|s| s.style.add_modifier.contains(Modifier::BOLD))
-            .map(|s| s.content.as_ref())
-            .collect();
-        assert_eq!(strong, "舞肌科技（Wuji）算法「上海」");
-        let code = "公司**舞肌科技（Wuji）**的前成员";
-        assert_eq!(markdown(&format!("`{code}`"), 120, "")[0].to_string(), code);
-        assert!(
-            markdown(&format!("~~~\n{code}\n~~~"), 120, "")[1]
-                .to_string()
-                .contains(code)
-        );
-        let input = "中文**手册**&amp;说明";
-        assert_eq!(markdown(input, 120, "")[0].to_string(), "中文手册&说明");
-    }
-}
