@@ -20,7 +20,7 @@ pub use reference::picture;
 mod snippets;
 pub use snippets::Snippet;
 pub(crate) use snippets::{CodeCache, code_block};
-mod data;
+pub(crate) mod data;
 mod table;
 use crate::format::{Content, Parsed};
 pub(crate) use table::table_rules;

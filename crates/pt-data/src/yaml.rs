@@ -87,3 +87,65 @@ fn read(
         Value::Anchor(names[id].clone(), Box::new(value))
     })
 }
+
+/// Offsets of root mapping keys or sequence items. Nested flow collections
+/// and literal scalars belong to their enclosing member.
+pub fn members(source: &str) -> Vec<std::ops::Range<usize>> {
+    use TokenType::*;
+    let mut depth = 0usize;
+    let mut starts = vec![];
+    let mut flow = false;
+    let mut at = 0;
+    let mut prev = 0;
+    let mut end = source.len();
+    for token in Scanner::new(source.chars()) {
+        if depth == 1
+            && matches!(
+                token.1,
+                BlockEntry | Key | FlowEntry | FlowSequenceEnd | FlowMappingEnd | BlockEnd
+            )
+            || depth == 0 && matches!(token.1, FlowSequenceStart | FlowMappingStart)
+        {
+            at += source[at..]
+                .char_indices()
+                .nth(token.0.index() - prev)
+                .map_or(source.len() - at, |(i, _)| i);
+            prev = token.0.index();
+            match token.1 {
+                FlowSequenceStart | FlowMappingStart => {
+                    flow = true;
+                    starts.push(at + 1)
+                }
+                FlowEntry => starts.push(at + 1),
+                BlockEntry => starts.push(source[..at].rfind('\n').map_or(0, |i| i + 1)),
+                FlowSequenceEnd | FlowMappingEnd | BlockEnd => {
+                    end = at;
+                    break;
+                }
+                _ if !flow => starts.push(at),
+                _ => (),
+            }
+        }
+        match token.1 {
+            BlockSequenceStart | BlockMappingStart | FlowSequenceStart | FlowMappingStart => {
+                depth += 1
+            }
+            FlowSequenceEnd | FlowMappingEnd | BlockEnd => depth -= 1,
+            _ => (),
+        }
+    }
+    starts.push(end);
+    starts
+        .windows(2)
+        .filter_map(|w| {
+            let part = &source[w[0]..w[1]];
+            let part = if flow {
+                part.trim_end_matches(',')
+            } else {
+                part
+            };
+            (!part.trim().is_empty())
+                .then(|| w[0] + part.len() - part.trim_start().len()..w[0] + part.trim_end().len())
+        })
+        .collect()
+}

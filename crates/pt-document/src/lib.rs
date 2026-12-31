@@ -14,6 +14,10 @@ pub struct Section {
 pub trait Sheet: Send + Sync {
     fn records(&self) -> usize;
     fn columns(&self) -> usize;
+    /// Start of a logical record, including its original quoting.
+    fn record_start(&self, _record: usize) -> Option<usize> {
+        None
+    }
     fn cells<'a>(
         &'a self,
         source: &'a str,

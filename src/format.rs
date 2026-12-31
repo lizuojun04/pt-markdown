@@ -2,7 +2,7 @@
 pub use pt_document::*;
 use std::{path::Path, sync::Arc};
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum Format {
     Markdown,
     Html,

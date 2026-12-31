@@ -119,7 +119,9 @@ assert_eq!(doc.table_cell(0, 2).as_deref(), Some("已核对"));
 
 对于按整条消息排版的阅读器，在 `Renderer` 上启用 `with_block_map()`。每次排版后，`Document::blocks()` 给出可见顶层块在 `source()` 中的原始字节范围 `bytes` 和在 `lines()` 中的终端行范围 `lines`。两个范围均左闭右开，不含块间空行。连续独立公式作为一组。流式追加、宽度变化和媒体更新后应重新读取这些范围。默认关闭此功能，单块排版的客户端不需要额外记录位置。
 
-在同级项目中添加 `pt-reader = { path = "../pt-render/crates/pt-reader" }`。每个分屏保留一个 `Reader`，由应用把按键映射成选块操作。Markdown 文档将已有解析结果 `index.blocks` 交给 `Blocks::markdown(text, index.blocks)`，普通文本使用 `Blocks::lines(text)`。两个构造函数都为空文档保留一个空块。
+在同级项目中添加 `pt-reader = { path = "../pt-render/crates/pt-reader" }`。每个分屏保留一个 `Reader`，由应用把按键映射成选块操作。Markdown 文档将已有解析结果 `index.blocks` 交给 `Blocks::markdown(text, index.blocks)`，普通文本使用 `Blocks::lines(text)`。独立文件可用 `reading::Reading::new(format, text)` 取得阅读索引，传入 `Blocks::ranges(text, index.ranges.iter().cloned())`。这三个构造函数都为空文档保留一个空块。
+
+`Reading` 以原文的 UTF-8 字节范围记录可选单元。完整 HTML 页面和同样内容的 Markdown 文件共用 HTML 分块，普通 Markdown 返回 `None`，继续使用 Markdown 索引。HTML 的 `anchors` 提供标题和片段位置，`summaries` 给出可折叠块的摘要。对 HTML 分片调用 `render_as(Format::Html, …)`，让同一源码行上的多个标签独立排版。数据树用 `tree` 按顶层项排版，CSV、TSV 以 `table` 建立列宽计划，再按可见记录调用 `record`。`preview` 保留完整原文和解析数据，供全屏预览复用。
 
 ```rust
 use pt_reader::{Blocks, Extent, Reader};

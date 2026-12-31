@@ -26,6 +26,7 @@ mod document;
 mod embed;
 pub use embed::{Embed, Presentation};
 pub mod format;
+pub mod reading;
 pub use format::{Adapter, Content, Format};
 pub use pt_markdown as markdown;
 pub mod graphics;

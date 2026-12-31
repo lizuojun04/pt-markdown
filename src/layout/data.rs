@@ -3,7 +3,7 @@ use pt_document::Value;
 use ratatui::prelude::*;
 use unicode_width::UnicodeWidthStr;
 
-pub(super) fn tree(values: &[Value], width: usize) -> Lines {
+pub(crate) fn tree(values: &[Value], width: usize) -> Lines {
     let mut view = Tree {
         out: vec![],
         width,
@@ -22,6 +22,24 @@ pub(super) fn tree(values: &[Value], width: usize) -> Lines {
     view.out
 }
 
+pub(crate) fn member(value: &Value, i: usize, last: bool, width: usize) -> Lines {
+    let mut view = Tree {
+        out: vec![],
+        width,
+        prefix: String::new(),
+    };
+    match value {
+        Value::Array(a) => view.node(
+            &a[i],
+            Some(format!("[{i}]").fg(theme::SUBTEXT0)),
+            Some(last),
+        ),
+        Value::Object(map) => view.entry(map, i, last),
+        _ => unreachable!(),
+    }
+    view.out
+}
+
 struct Tree {
     out: Lines,
     width: usize,
@@ -29,6 +47,15 @@ struct Tree {
 }
 
 impl Tree {
+    fn entry(&mut self, map: &[(String, Value)], i: usize, last: bool) {
+        let (key, child) = &map[i];
+        let label = if key.is_empty() || key.chars().any(char::is_control) {
+            serde_json::to_string(key).unwrap()
+        } else {
+            key.clone()
+        };
+        self.node(child, Some(label.fg(theme::H2)), Some(last));
+    }
     fn node(&mut self, mut v: &Value, key: Option<Span<'static>>, last: Option<bool>) {
         let mut row = Line::default();
         let depth = self.prefix.len();
@@ -63,13 +90,8 @@ impl Tree {
         self.out.extend(wrap_indented(row, self.width, indent));
         match v {
             Value::Object(map) => {
-                for (i, (key, child)) in map.iter().enumerate() {
-                    let label = if key.is_empty() || key.chars().any(char::is_control) {
-                        serde_json::to_string(key).unwrap()
-                    } else {
-                        key.clone()
-                    };
-                    self.node(child, Some(label.fg(theme::H2)), Some(i + 1 == map.len()));
+                for i in 0..map.len() {
+                    self.entry(map, i, i + 1 == map.len())
                 }
             }
             Value::Array(items) => {

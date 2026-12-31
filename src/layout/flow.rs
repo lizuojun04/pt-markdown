@@ -346,6 +346,20 @@ pub(super) fn blocks<'a>(
                 }
                 let from = start.min(line.spans.len());
                 snippets.embed.links.tag(&mut line.spans[from..], &dest);
+                // Keep a navigation label and its target together when the pair fits a fresh row.
+                if from >= 2
+                    && lists.empty()
+                    && rows.is_empty()
+                    && line.spans[from - 1].content.trim().is_empty()
+                    && crate::navigation::Links::marked(&line.spans[from - 2])
+                    && line.width() > width
+                    && line.spans[from..].iter().map(Span::width).sum::<usize>() <= width
+                {
+                    let link = line.spans.split_off(from);
+                    line.spans.pop();
+                    lists.flush(&mut out, &mut line, width);
+                    line.spans = link;
+                }
                 style = styles.pop().unwrap_or_default();
             }
             Event::Start(Tag::List(n)) => {

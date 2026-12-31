@@ -101,11 +101,21 @@ impl Catalog {
         }
     }
 
-    pub fn html(text: &str) -> Self {
+    pub(crate) fn from_html(text: &str, landmarks: Vec<pt_html::Landmark>) -> Self {
         let mut map = Self::default();
-        map.add_html(text, 0);
+        for h in landmarks {
+            map.add(
+                h.level.map_or(Kind::Html, Kind::Heading),
+                h.offset,
+                h.id,
+                h.title,
+            );
+        }
         map.finish(text);
         map
+    }
+    pub fn html(text: &str) -> Self {
+        Self::from_html(text, pt_html::landmarks(text))
     }
     pub fn markdown(text: &str, index: &pt_markdown::Index) -> Self {
         let mut map = Self::default();

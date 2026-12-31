@@ -118,6 +118,9 @@ impl Page {
     fn children(&mut self, el: ElementRef<'_>, depth: usize) -> Result<(), String> {
         for child in el.children() {
             if let Some(child) = ElementRef::wrap(child) {
+                if el.value().name() == "nav" && child.value().name() == "a" && self.occupied {
+                    self.space = true;
+                }
                 self.element(child, depth + 1)?;
             } else if let Some(text) = child.value().as_text() {
                 self.text(text);
@@ -399,4 +402,4 @@ fn ids(el: ElementRef<'_>) -> impl Iterator<Item = String> + '_ {
 }
 
 mod landmarks;
-pub use landmarks::{Landmark, landmarks};
+pub use landmarks::{Index, Landmark, index, landmarks};

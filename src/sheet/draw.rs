@@ -55,6 +55,27 @@ struct Grid<'a> {
 }
 
 impl Table {
+    pub(crate) fn record(
+        &self,
+        data: &dyn Sheet,
+        source: &str,
+        record: usize,
+        column: usize,
+    ) -> Lines {
+        let grid = Grid {
+            plan: self,
+            data,
+            source,
+            columns: self.visible_columns(column),
+        };
+        let mut view = TableWindow::default();
+        grid.record(&mut view, record, 0, usize::MAX);
+        if record < self.rows {
+            view.lines.push(grid.rule())
+        }
+        view.lines
+    }
+
     pub(crate) fn window(
         &self,
         data: &dyn Sheet,

@@ -1,6 +1,7 @@
 //! Ordered data for terminal tables and trees. No terminal styles or file I/O.
 #![forbid(unsafe_code)]
 mod yaml;
+pub use yaml::members as yaml_members;
 pub use yaml::parse as yaml;
 
 mod delimited;

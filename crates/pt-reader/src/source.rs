@@ -20,7 +20,12 @@ impl std::ops::Deref for Blocks {
 
 impl Blocks {
     pub fn at_line(&self, line: usize) -> usize {
-        self.partition_point(|b| b.line <= line).saturating_sub(1)
+        let i = self.partition_point(|b| b.line < line);
+        if self.get(i).is_some_and(|b| b.line == line) {
+            i
+        } else {
+            i.saturating_sub(1)
+        }
     }
     pub fn at_byte(&self, byte: usize) -> usize {
         self.partition_point(|b| b.bytes.start <= byte)
@@ -50,6 +55,23 @@ impl Blocks {
                 .map_or(text.len(), |s| s.trim_end_matches('\r').len())
         };
         start..end
+    }
+
+    /// Exact, ordered non-overlapping ranges. Several units can start on the same line.
+    pub fn ranges(text: &str, ranges: impl IntoIterator<Item = Range<usize>>) -> Self {
+        let (mut at, mut line) = (0, 1);
+        let blocks = ranges
+            .into_iter()
+            .map(|bytes| {
+                line += text.as_bytes()[at..bytes.start]
+                    .iter()
+                    .filter(|&&c| c == b'\n')
+                    .count();
+                at = bytes.start;
+                Block { bytes, line }
+            })
+            .collect();
+        Self::nonempty(blocks)
     }
 
     /// Plain text has one block per physical line, including empty lines.

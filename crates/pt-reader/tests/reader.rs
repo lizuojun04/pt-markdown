@@ -193,3 +193,13 @@ fn paged_motion_preserves_tall_block_and_eof_context() {
     assert_eq!(r.top, Anchor { block: 1, row: 18 });
     assert_eq!(r.selected(), 1..2);
 }
+
+#[test]
+fn compact_documents_keep_several_selections_on_one_line() {
+    let text = "前\n<p>X</p><p>Y</p>\nend";
+    let units = pt_reader::Blocks::ranges(text, [4..12, 12..20, 21..24]);
+    assert_eq!(units.at_line(2), 0);
+    assert_eq!(units.at_byte(12), 1);
+    assert_eq!(units.at_line(3), 2);
+    assert_eq!(&text[units[1].bytes.clone()], "<p>Y</p>");
+}

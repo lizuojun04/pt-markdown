@@ -80,6 +80,9 @@ fn decode(field: &str) -> Cow<'_, str> {
 }
 
 impl Sheet for Index {
+    fn record_start(&self, row: usize) -> Option<usize> {
+        self.offsets.get(*self.rows.get(row)?).copied()
+    }
     fn records(&self) -> usize {
         self.rows.len() - 1
     }

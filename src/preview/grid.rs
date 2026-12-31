@@ -20,6 +20,12 @@ pub struct Grid {
 }
 
 impl Grid {
+    pub fn start_at(&mut self, row: usize, column: usize) {
+        self.row = row;
+        self.top = row;
+        self.first = column;
+        self.column = column;
+    }
     pub fn position(&self) -> (usize, usize) {
         (self.row, self.column)
     }
@@ -35,6 +41,8 @@ impl Grid {
             return 0..0;
         };
         let rows = table.rows();
+        self.row = self.row.min(rows.saturating_sub(1));
+        self.column = self.column.min(table.columns().len().saturating_sub(1));
         if let Some(offset) = self.detail.as_mut() {
             if self.detail_width != body.width {
                 let value = doc.table_cell(self.row, self.column).unwrap_or_default();

@@ -17,6 +17,9 @@ pub(crate) struct Links {
 }
 
 impl Links {
+    pub(crate) fn marked(span: &Span<'_>) -> bool {
+        span.style.add_modifier.contains(Modifier::RAPID_BLINK)
+    }
     pub fn in_rows(&self, rows: Range<usize>) -> &[Link] {
         let start = self.segments.partition_point(|s| s.row < rows.start);
         let tail = &self.segments[start..];
@@ -47,16 +50,12 @@ impl Links {
             return;
         }
         for (row, line) in lines.iter_mut().enumerate() {
-            let Some(last) = line
-                .spans
-                .iter()
-                .rposition(|span| span.style.add_modifier.contains(Modifier::RAPID_BLINK))
-            else {
+            let Some(last) = line.spans.iter().rposition(Self::marked) else {
                 continue;
             };
             let mut column = 0;
             for span in &mut line.spans[..=last] {
-                if span.style.add_modifier.contains(Modifier::RAPID_BLINK)
+                if Self::marked(span)
                     && let (Some(Color::Rgb(b, c, d)), Some(Color::Indexed(a))) =
                         (span.style.fg, span.style.bg)
                 {
