@@ -218,6 +218,7 @@ pub(crate) struct Cache {
     pub marks: Vec<(Mark, usize)>,
     pub anchors: std::collections::HashMap<String, usize>,
     pub headings: Vec<usize>,
+    pub blocks: Vec<crate::RenderedBlock>,
     pub links: crate::navigation::Links,
 }
 pub(crate) enum Mark {
@@ -225,6 +226,7 @@ pub(crate) enum Mark {
     End(usize),
     Anchor(String),
     Heading(Option<String>, String),
+    Block(Range<usize>),
 }
 
 impl Cache {
@@ -233,6 +235,7 @@ impl Cache {
         self.marks.clear();
         self.anchors.clear();
         self.headings.clear();
+        self.blocks.clear();
     }
     pub fn push(
         &mut self,
@@ -279,6 +282,10 @@ impl Cache {
         for (mark, row) in self.marks.drain(..) {
             let row = row.min(height);
             match mark {
+                Mark::Block(bytes) => self.blocks.push(crate::RenderedBlock {
+                    bytes,
+                    lines: row..row,
+                }),
                 Mark::Start(i) => self.items[i].lines.start = row,
                 Mark::End(i) => self.items[i].lines.end = row,
                 Mark::Heading(id, title) => {

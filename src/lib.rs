@@ -40,7 +40,7 @@ mod visual;
 
 pub use document::{Anchor, Document};
 pub use graphics::{CellSize, Mode, Placement};
-pub use layout::{Lines, Snippet};
+pub use layout::{Lines, RenderedBlock, Snippet};
 pub use plugins::Plugins;
 use std::sync::Arc;
 use unicode_segmentation::UnicodeSegmentation;
@@ -55,6 +55,7 @@ pub struct Renderer {
     plugins: Arc<Plugins>,
     key: Arc<str>,
     backlinks: bool,
+    record_blocks: bool,
 }
 
 impl Default for Renderer {
@@ -74,6 +75,7 @@ impl Renderer {
             plugins: BUILTINS.clone(),
             key: "".into(),
             backlinks: false,
+            record_blocks: false,
         }
     }
 
@@ -95,6 +97,12 @@ impl Renderer {
     /// Display-only label, such as "m" or "F1 m". No key handling is installed.
     pub fn with_preview_key(mut self, key: &str) -> Self {
         self.key = layout::clean(key).replace('\n', " ").into();
+        self
+    }
+
+    /// Record top-level Markdown block positions in [Document::blocks].
+    pub fn with_block_map(mut self) -> Self {
+        self.record_blocks = true;
         self
     }
 

@@ -117,6 +117,8 @@ assert_eq!(doc.table_cell(0, 2).as_deref(), Some("已核对"));
 
 ## 按块阅读
 
+对于按整条消息排版的阅读器，在 `Renderer` 上启用 `with_block_map()`。每次排版后，`Document::blocks()` 给出可见顶层块在 `source()` 中的原始字节范围 `bytes` 和在 `lines()` 中的终端行范围 `lines`。两个范围均左闭右开，不含块间空行。连续独立公式作为一组。流式追加、宽度变化和媒体更新后应重新读取这些范围。默认关闭此功能，单块排版的客户端不需要额外记录位置。
+
 在同级项目中添加 `pt-reader = { path = "../pt-render/crates/pt-reader" }`。每个分屏保留一个 `Reader`，由应用把按键映射成选块操作。Markdown 文档将已有解析结果 `index.blocks` 交给 `Blocks::markdown(text, index.blocks)`，普通文本使用 `Blocks::lines(text)`。两个构造函数都为空文档保留一个空块。
 
 ```rust

@@ -159,6 +159,13 @@ impl Document {
             &self.renderer,
             &mut self.code,
         );
+        let bom = self.source.len() - text.len();
+        if bom > 0 {
+            for b in &mut self.code.embed.blocks {
+                b.bytes.start += bom;
+                b.bytes.end += bom;
+            }
+        }
         if self.media.is_empty() {
             self.index = None;
         } else {
@@ -246,6 +253,10 @@ impl Document {
     pub fn embeds(&self) -> &[crate::Embed] {
         &self.code.embed.items
     }
+    /// Source and rendered row ranges for [Renderer::with_block_map].
+    pub fn blocks(&self) -> &[crate::RenderedBlock] {
+        &self.code.embed.blocks
+    }
     pub fn snippets(&self) -> &[Snippet] {
         &self.code.snippets
     }
@@ -293,6 +304,7 @@ impl Document {
                 !matches!(d.kind(), crate::Kind::Inline | crate::Kind::Display)
             });
         } else if width == self.width
+            && renderer.record_blocks == self.renderer.record_blocks
             && renderer.key == self.renderer.key
             && renderer.backlinks == self.renderer.backlinks
             && std::sync::Arc::ptr_eq(&renderer.plugins, &self.renderer.plugins)

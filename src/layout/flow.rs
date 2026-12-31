@@ -13,34 +13,36 @@ pub(super) fn markdown_events(
     code: &mut CodeCache,
 ) -> Lines {
     if !text.contains("</") {
-        return part(text, width, cwd, layout, code);
+        return part(text, 0, width, cwd, layout, code);
     }
     let sections = pt_markdown::segments(text);
     if sections.len() == 1 {
-        return part(text, width, cwd, layout, code);
+        return part(text, 0, width, cwd, layout, code);
     }
     let mut lines = Vec::new();
     for span in sections {
-        let segment = &text[span];
+        let segment = &text[span.clone()];
         if segment.trim().is_empty() {
             continue;
         }
         gap(&mut lines);
         let from = code.embed.marks.len();
-        let chunk = part(segment, width, cwd, layout, code);
+        let chunk = part(segment, span.start, width, cwd, layout, code);
         code.embed.shift(from, lines.len());
         lines.extend(chunk);
     }
     lines
 }
 fn part(
-    text: &str,
+    original: &str,
+    base: usize,
     width: usize,
     cwd: &str,
     layout: &mut VisualLayout,
     code: &mut CodeCache,
 ) -> Lines {
     let renderer = layout.renderer;
+    let text = original;
     let clean;
     let text = if text
         .chars()
@@ -52,18 +54,32 @@ fn part(
         text
     };
     if pt_markdown::html_document(text) {
+        if renderer.record_blocks {
+            code.embed.marks.push((
+                crate::embed::Mark::Block(
+                    base..base + original.trim_end_matches(['\n', '\r']).len(),
+                ),
+                0,
+            ));
+        }
         return html(text, width, cwd, layout, code, 0);
     }
     let options = pt_markdown::options();
     let prepared = pt_markdown::prepare(text);
     let (s, mut headers) = renderer.plugins.callouts.prepare(&prepared, options);
     let source = pt_markdown::Source::new(&s);
+    let mut positions = renderer
+        .record_blocks
+        .then(|| super::block_map::SourceLines::new(original, &s, base));
     let registry = &renderer.plugins.fences;
     let islands = pt_markdown::inline_html(&s);
     let mut island = 0..0;
     let mut events = source
         .events()
         .filter_map(|(event, range)| {
+            let span = positions
+                .as_mut()
+                .and_then(|m| m.block(&event, range.clone()));
             if range.start > island.start && range.start < island.end {
                 return None;
             }
@@ -71,21 +87,21 @@ fn part(
                 && let Some(&end) = islands.get(&range.start)
             {
                 island = range.start..end;
-                return Some((Event::Html(s[range.start..end].into()), range));
+                return Some((Event::Html(s[range.start..end].into()), range, span));
             }
-            Some((event, range))
+            Some((event, range, span))
         })
-        .map(|(event, range)| {
+        .map(|(event, range, span)| {
             if let Event::Start(Tag::CodeBlock(block)) = &event {
                 let renderer = registry.resolve(block, &s[range]);
-                return (event, Some(renderer), None);
+                return (event, Some(renderer), None, span);
             }
             let header = if matches!(event, Event::Start(Tag::BlockQuote(_))) {
                 headers.remove(&range.start)
             } else {
                 None
             };
-            (event, None, header)
+            (event, None, header, span)
         });
     blocks(&mut events, width, cwd, layout, code)
 }
@@ -98,7 +114,14 @@ fn push_block(out: &mut Lines, block: impl IntoIterator<Item = Line<'static>>) {
 }
 
 pub(super) fn blocks<'a>(
-    events: &mut impl Iterator<Item = (Event<'a>, Option<Fence>, Option<callouts::Header<'a>>)>,
+    events: &mut impl Iterator<
+        Item = (
+            Event<'a>,
+            Option<Fence>,
+            Option<callouts::Header<'a>>,
+            Option<std::ops::Range<usize>>,
+        ),
+    >,
     width: usize,
     cwd: &str,
     layout: &mut VisualLayout<'_>,
@@ -120,7 +143,13 @@ pub(super) fn blocks<'a>(
     let mut alignment = vec![];
     let mut pictures = vec![];
     let mut injected = std::collections::VecDeque::new();
-    while let Some((e, renderer, header)) = injected.pop_front().or_else(|| events.next()) {
+    while let Some((e, renderer, header, span)) = injected.pop_front().or_else(|| events.next()) {
+        if let Some(span) = span {
+            snippets
+                .embed
+                .marks
+                .push((crate::embed::Mark::Block(span), out.len()));
+        }
         let e = match e {
             Event::Text(t) if fence.is_none() && t.contains('\t') => {
                 Event::Text(t.replace('\t', "    ").into())
@@ -168,7 +197,7 @@ pub(super) fn blocks<'a>(
         match e {
             Event::Start(Tag::HtmlBlock) => {
                 let mut raw = String::new();
-                for (item, _, _) in events.by_ref() {
+                for (item, _, _, _) in events.by_ref() {
                     match item {
                         Event::Html(t) => raw.push_str(&t),
                         Event::End(TagEnd::HtmlBlock) => break,
@@ -203,7 +232,7 @@ pub(super) fn blocks<'a>(
                                 } else {
                                     None
                                 };
-                                injected.push_back((event.clone(), fence, None));
+                                injected.push_back((event.clone(), fence, None, None));
                             }
                         }
                     }
@@ -255,7 +284,7 @@ pub(super) fn blocks<'a>(
             }
             Event::Start(Tag::Image { dest_url, .. }) => {
                 let mut alt = String::new();
-                while let Some((e, _, _)) = injected.pop_front().or_else(|| events.next()) {
+                while let Some((e, _, _, _)) = injected.pop_front().or_else(|| events.next()) {
                     match e {
                         Event::End(TagEnd::Image) => break,
                         Event::Text(t) | Event::Code(t) => alt.push_str(&t),
@@ -515,7 +544,7 @@ pub(super) fn sections(
             } else {
                 None
             };
-            (event, fence, None)
+            (event, fence, None, None)
         });
         let from = code.embed.marks.len();
         let body = blocks(&mut events, width, cwd, layout, code);

@@ -5,6 +5,8 @@ use flow::markdown_events;
 
 use ratatui::{prelude::*, style::Stylize};
 
+mod block_map;
+pub use block_map::RenderedBlock;
 mod callouts;
 pub(crate) use callouts::Callouts;
 mod fences;
@@ -330,6 +332,7 @@ pub(crate) fn body(
     };
     let mut lines = layout.finish(lines, width, &mut code.embed.marks);
     code.embed.finish(lines.len());
+    block_map::finish(&mut code.embed.blocks, &lines, s);
     code.embed.links.finish(&mut lines);
     code.finish(&mut lines);
     let snippets = &mut code.snippets;
