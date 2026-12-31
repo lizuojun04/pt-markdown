@@ -109,10 +109,33 @@ assert_eq!(doc.table_cell(0, 2).as_deref(), Some("已核对"));
 
 ## 架构与扩展
 
+- [pt-reader](crates/pt-reader/src/lib.rs) 独立处理块索引、选区、滚动和左侧标记。只使用 Rust 标准库，不读取文件，不绑定键盘、终端或编辑器。
 - [pt-document](crates/pt-document/src/lib.rs) 定义 `Adapter`、`Content`、`Section`、`Sheet` 和 `Value`。富文本使用成对的结构事件，锚点随段落一起布局。
 - [pt-markdown](crates/pt-markdown/src/lib.rs) 负责 Markdown 语法和源区间。[pt-html](crates/pt-html/src/lib.rs) 直接遍历 HTML5 文档树，文本中的星号、美元符和缩进保持 HTML 语义。[pt-data](crates/pt-data/src/lib.rs) 负责表格和数据树。
 - 根包 `pt-render` 提供 [格式选择](src/format.rs)、[文档状态](src/document.rs)、[共享排版](src/layout.rs)、主题、图标、语法高亮、媒体缓存与终端绘制。独立 HTML、表格和数据树在源码改变时解析，调整列宽、切换主题和应用图片尺寸时复用解析结果。
 - 新格式可实现 `pt_render::Adapter` 并直接传给 `render_as`。自定义适配器负责提供平衡的事件、表格的按区间读取接口及安全的文本，参见[适配器测试](tests/documents.rs)。
+
+## 按块阅读
+
+在同级项目中添加 `pt-reader = { path = "../pt-render/crates/pt-reader" }`。每个分屏保留一个 `Reader`，由应用把按键映射成选块操作。Markdown 文档将已有解析结果 `index.blocks` 交给 `Blocks::markdown(text, index.blocks)`，普通文本使用 `Blocks::lines(text)`。两个构造函数都为空文档保留一个空块。
+
+```rust
+use pt_reader::{Blocks, Extent, Reader};
+
+let text = "第一行\n第二行\n第三行";
+let blocks = Blocks::lines(text);
+let mut reader = Reader::default();
+reader.focus(1);
+reader.start_visual();
+reader.step(1, blocks.len());
+reader.viewport(blocks.len(), 20, |_| Extent { rows: 1, gap: 0 }).fit();
+let span = blocks.span(text, &reader.selected());
+assert_eq!(&text[span], "第二行\n第三行");
+```
+
+- 实际排版时由闭包按需返回块的正文高度和后续间隔。跳到远处无需测量中间所有块。调整窗口或图片加载后调用 `fit()`，默认上下各保留视口高度的五分之一。
+- `select_middle` 使用上一帧实际绘制的块坐标。`decoration` 返回调暗范围或节点与竖线的位置，界面决定用什么颜色绘制。仅移动选区时可用 `damage_since` 限定重绘范围。
+- 加载历史或重读文档时，用 `remap` 将视口、光标和多选起点映射到新索引。文档解析、缓存和剪贴板仍由调用方管理。
 
 ## 接入
 

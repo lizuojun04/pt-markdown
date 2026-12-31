@@ -1,0 +1,8 @@
+[package]
+name = "pt-reader"
+description = "Block indexing, selection and lazy viewport navigation for document readers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
