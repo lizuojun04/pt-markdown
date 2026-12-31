@@ -138,11 +138,6 @@ impl Diagram {
         true
     }
 
-    fn single_line(&self) -> bool {
-        let src = self.src.trim();
-        !src.contains('\n') && !src.contains(r"\\")
-    }
-
     pub(super) fn formula_text(&self, width: usize, renderer: &crate::Renderer) -> layout::Lines {
         match &self.art {
             Some(Art::Text(lines)) => {
@@ -179,34 +174,32 @@ pub(super) fn frame(
     }
     let mut group = vec![first];
     let mut widest = items[first].width;
-    if items[first].single_line() {
-        let mut consumed = 0;
-        for (i, row) in lines.as_slice().iter().enumerate() {
-            let Some(rest) = row.spans.strip_prefix(prefix.spans.as_slice()) else {
-                break;
-            };
-            if rest
-                .iter()
-                .all(|s| !placeholder(s) && s.content.trim().is_empty())
-            {
-                continue;
-            }
-            let [span] = rest else { break };
-            if !placeholder(span) {
-                break;
-            }
-            let id = span.content.trim().parse::<usize>().unwrap();
-            let next = &mut items[id];
-            if next.cell.is_some() || !next.single_line() || !next.measure_formula(width) {
-                break;
-            }
-            group.push(id);
-            widest = widest.max(next.width);
-            consumed = i + 1;
+    let mut consumed = 0;
+    for (i, row) in lines.as_slice().iter().enumerate() {
+        let Some(rest) = row.spans.strip_prefix(prefix.spans.as_slice()) else {
+            break;
+        };
+        if rest
+            .iter()
+            .all(|s| !placeholder(s) && s.content.trim().is_empty())
+        {
+            continue;
         }
-        if consumed > 0 {
-            lines.nth(consumed - 1);
+        let [span] = rest else { break };
+        if !placeholder(span) {
+            break;
         }
+        let id = span.content.trim().parse::<usize>().unwrap();
+        let next = &mut items[id];
+        if next.cell.is_some() || !next.measure_formula(width) {
+            break;
+        }
+        group.push(id);
+        widest = widest.max(next.width);
+        consumed = i + 1;
+    }
+    if consumed > 0 {
+        lines.nth(consumed - 1);
     }
     let frame = (widest + 2 * FRAME_INSET).min(width);
     let margin = (width - frame) / 2;

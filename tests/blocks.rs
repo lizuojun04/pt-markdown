@@ -94,3 +94,52 @@ fn block_map_matches_whole_document_layout_even_mid_stream() {
     assert_eq!(sources(&doc)[2], "    indented\n    code");
     assert_eq!(sources(&doc).len(), 6);
 }
+
+#[test]
+fn multiline_display_math_shares_a_frame_in_either_order() {
+    let matrix = r"$$
+A=\begin{pmatrix}
+1&2&3\\
+4&5&6\\
+7&8&9
+\end{pmatrix}
+$$";
+    let normal = r"$$
+f(x)=\frac{1}{\sigma\sqrt{2\pi}}e^{-\frac{(x-\mu)^2}{2\sigma^2}}
+$$";
+    let integral = r"$$
+\int_{-\infty}^{+\infty}e^{-x^2}\,dx=\sqrt{\pi}
+$$";
+    for parts in [[normal, integral, matrix], [matrix, integral, normal]] {
+        let raw = parts.join("\n\n");
+        let mut doc = Renderer::new(Mode::Kitty)
+            .with_block_map()
+            .render(&raw, 82, "");
+        let jobs: Vec<_> = doc.pending(0..doc.height()).collect();
+        assert_eq!(jobs.len(), 3);
+        for job in jobs.into_iter().rev() {
+            assert!(doc.apply([job.render(&[])]));
+        }
+        for width in [82, 32, 108] {
+            doc.resize(width);
+            assert_eq!(sources(&doc), [raw.as_str()]);
+            let lines = doc.lines();
+            assert_eq!(
+                lines.iter().filter(|l| l.to_string().contains('╭')).count(),
+                1
+            );
+            assert_eq!(
+                lines.iter().filter(|l| l.to_string().contains('╰')).count(),
+                1
+            );
+            let mut top = doc.blocks()[0].lines.start + 1;
+            for (item, source) in doc.media().iter().zip(parts) {
+                assert_eq!(item.source().trim(), source[2..source.len() - 2].trim());
+                let area = item.lines_in_row().unwrap();
+                assert_eq!(area.start, top);
+                top = area.end + 1;
+            }
+            assert_eq!(doc.blocks()[0].lines.end, top);
+        }
+    }
+}
