@@ -4,8 +4,28 @@ use latex_rust::{
 };
 use ratatui::prelude::{Line, Span, Stylize};
 use resvg::{tiny_skia, usvg};
-use std::sync::LazyLock;
+use std::{borrow::Cow, sync::LazyLock};
 use unicode_width::UnicodeWidthStr;
+
+// latex-rust accepts a control space but rejects a backslash followed by a
+// line ending. Keep paired backslashes intact for matrix and aligned rows.
+fn control_spaces(src: &str) -> Cow<'_, str> {
+    let mut out = String::new();
+    let mut start = 0;
+    for (i, _) in src.match_indices(['\r', '\n']) {
+        let slashes = src[..i].bytes().rev().take_while(|&c| c == b'\\').count();
+        if slashes % 2 == 1 {
+            out.push_str(&src[start..i]);
+            out.push(' ');
+            start = i;
+        }
+    }
+    if start == 0 {
+        return Cow::Borrowed(src);
+    }
+    out.push_str(&src[start..]);
+    Cow::Owned(out)
+}
 
 pub(super) fn render(
     src: &str,
@@ -15,7 +35,7 @@ pub(super) fn render(
     metrics: CellSize,
     measured: &dyn Fn(u32, u32),
 ) -> Output {
-    let Ok(ast) = latex_rust::parse(src) else {
+    let Ok(ast) = latex_rust::parse(&control_spaces(src)) else {
         return Output::Source;
     };
     if graphics && let Some(png) = raster(&ast, display, table, metrics, measured) {
@@ -218,4 +238,17 @@ pub(super) fn frame(
     }
     body.push(Line::from(format!("{pad}╰{rule}╯")).fg(theme::OVERLAY1));
     Some(body)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_unpaired_backslashes_before_line_endings_are_control_spaces() {
+        let matrix = "a&b\\\\\nc&d\\\\\r\n";
+        assert!(matches!(control_spaces(matrix), Cow::Borrowed(_)));
+        assert_eq!(control_spaces("x\\\r\ny\\\nz"), "x\\ \r\ny\\ \nz");
+        assert_eq!(control_spaces("a\\\\\\\nb\\"), "a\\\\\\ \nb\\");
+    }
 }

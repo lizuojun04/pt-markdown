@@ -498,3 +498,46 @@ fn compact_history_can_gain_and_lose_media_during_revisions() {
     doc.append("\n\n![](file.png)");
     assert_ne!(all(&doc)[0].id(), job.id());
 }
+
+#[test]
+fn math_fence_control_spaces_at_line_ends_render_without_rewriting_source() {
+    let formula = r"C_t =
+\left(
+g,\ I_0,\ \mathcal{R},\
+\mathcal{H}_{0:t-2},\
+p_{t-1},\
+\mathcal{T}_{t-1}
+\right)";
+    let explicit = formula.replace("\\\n", "\\ \n");
+    for mode in [Mode::Kitty, Mode::Tmux, Mode::Blocks] {
+        let render = |src: &str| {
+            let raw = format!("~~~math\n{src}\n~~~");
+            let mut doc = Renderer::new(mode).render(&raw, 100, "");
+            let requests = all(&doc);
+            assert_eq!(requests.len(), 1);
+            assert_eq!(requests[0].kind(), Kind::Display);
+            doc.apply(requests.iter().map(|r| r.render(&[])));
+            assert_eq!(doc.source(), raw);
+            doc
+        };
+        let doc = render(formula);
+        let expected = render(&explicit);
+        let item = &doc.media()[0];
+        assert_eq!(
+            item.copy(CopyAction::Source, None).unwrap(),
+            Payload::Text(&format!("{formula}\n"))
+        );
+        assert_eq!(item.status(), Status::Ready);
+        assert_eq!(doc.lines(), expected.lines());
+        if mode != Mode::Blocks {
+            let png = item.copy(CopyAction::Original, None).unwrap();
+            assert!(matches!(png, Payload::Png(_)));
+            assert_eq!(
+                png,
+                expected.media()[0]
+                    .copy(CopyAction::Original, None)
+                    .unwrap()
+            );
+        }
+    }
+}
